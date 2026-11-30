@@ -39,6 +39,7 @@ public:
         double reflectionTraceMs = 0, reflectionFilterMs = 0, reflectionTemporalMs = 0;
         double skinningMs = 0;
         double accelerationUpdateMs = 0;
+        double gatherMs = 0, blasUpdateMs = 0, tlasUpdateMs = 0;
         double prepassMs = 0.0;
         double ssaoMs = 0.0;
         double blurMs = 0.0;

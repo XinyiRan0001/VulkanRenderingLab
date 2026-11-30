@@ -26,7 +26,7 @@ public:
     void CaptureNextFrame(const std::string& path) { m_CapturePath = path; }
     void WaitForFrame() const;
     void StartBenchmark(int shadowMode);
-    void StartAoTiming(const std::string& path,int warmup,int samples,const std::string& metadata);
+    void StartAoTiming(const std::string& path,int warmup,int samples,const std::string& metadata, bool rayTiming = false);
     void FinishAoTiming();
     void SetQuiet(bool quiet) { m_Quiet = quiet; }
 
@@ -42,6 +42,7 @@ private:
     std::string m_CapturePath;
     bool m_HasSubmittedFrame = false;
     std::ofstream m_AoTimingFile;
+    bool m_RayTiming = false;
     int m_AoTimingSeen=0,m_AoTimingWarmup=0,m_AoTimingExpected=0,m_AoTimingWritten=0;
     bool m_Quiet = false;
     bool m_NeedsRebuild = false;

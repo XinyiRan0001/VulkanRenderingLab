@@ -9,16 +9,25 @@ class RayQueryReflections
   public:
     RayQueryReflections(const PhysicalDevice &, const LogicalDevice &);
     ~RayQueryReflections();
-    void Build(const MeshData &, bool verify, const Buffer *deformed = nullptr);
+    // Vertices outside the supplied dynamic prefix must remain immutable.
+    // Omitting the range keeps the full deformed mesh in the gather work list.
+    void Build(const MeshData &, bool verify, const Buffer *deformed = nullptr, uint32_t dynamicVertexCount = UINT32_MAX, bool splitBlas = false, bool deviceLocalTriangles = false);
     void Update();
     void SetFilterImages(VkImageView raw,VkImageView filtered,VkSampler sampler);
     void SetFiltered(bool value) { m_Filtered=value; }
     bool Filtered() const { return m_Filtered; }
     bool HasFilter() const { return m_HasFilter; }
-    void RecordUpdates(VkCommandBuffer) const;
+    void RecordUpdates(VkCommandBuffer, VkQueryPool timingPool = VK_NULL_HANDLE) const;
+    void SetGatherAll(bool enabled) { m_GatherAll = enabled; }
+    bool DeviceLocalTriangles() const { return m_DeviceLocalTriangles; }
+    bool SplitBlas() const { return m_SplitBlas; }
+    bool GatherAll() const { return m_GatherAll; }
+    uint32_t GatherCount() const { return m_GatherAll ? uint32_t(m_Data.size()) : m_DynamicTriangleCount; }
+    bool UpdatesEnabled() const { return m_Dynamic && !m_ReuseUpdates; }
+    void ReuseUpdates() { m_ReuseUpdates = true; }
     void MarkSubmitted()
     {
-        if (m_Dynamic && m_Verify)
+        if (UpdatesEnabled() && m_Verify)
             m_Pending = true;
     }
     void ReadCompleted(const std::vector<float> *vertices = nullptr);
@@ -69,8 +78,9 @@ class RayQueryReflections
     VkDescriptorSetLayout m_Layout = VK_NULL_HANDLE;
     VkDescriptorPool m_Pool = VK_NULL_HANDLE;
     VkDescriptorSet m_Set = VK_NULL_HANDLE;
-    VkAccelerationStructureKHR m_Blas = VK_NULL_HANDLE, m_Tlas = VK_NULL_HANDLE;
+    VkAccelerationStructureKHR m_Blas = VK_NULL_HANDLE, m_StaticBlas = VK_NULL_HANDLE, m_Tlas = VK_NULL_HANDLE;
     std::unique_ptr<Buffer> m_BlasBuffer, m_TlasBuffer, m_Geometry, m_Triangles, m_Settings, m_Checks;
+    std::unique_ptr<Buffer> m_StaticBlasBuffer, m_TriangleReadback;
     std::vector<Triangle> m_Data;
     std::vector<glm::uvec4> m_Map;
     std::unique_ptr<TextureImage> m_Atlas;
@@ -79,9 +89,15 @@ class RayQueryReflections
     VkDeviceAddress m_BlasScratchAddress = 0, m_TlasScratchAddress = 0;
     VkPipeline m_Gather = VK_NULL_HANDLE;
     VkPipelineLayout m_GatherLayout = VK_NULL_HANDLE;
+    uint32_t m_DynamicTriangleCount = 0;
+    bool m_DeviceLocalTriangles = false;
+    bool m_SplitBlas = false;
+    uint32_t m_InstanceCount = 1;
+    bool m_GatherAll = false;
+    bool m_ReuseUpdates = false;
     bool m_Dynamic = false, m_Verify = false, m_Pending = false;
     bool m_HasAlpha=false, m_HasFilter=false, m_Filtered=true;
-    VkAccelerationStructureGeometryKHR Geometry() const;
+    VkAccelerationStructureGeometryKHR Geometry(uint32_t firstTriangle = 0) const;
     VkAccelerationStructureGeometryKHR Instances() const;
     bool Accept(const Triangle &, glm::vec2 bary) const;
     bool m_Enabled = true, m_Stylized = true;

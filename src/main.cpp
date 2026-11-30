@@ -110,7 +110,10 @@ int main(int argc, char **argv)
         bool varyingSampling = false;
         bool captureEveryFrame = false;
         int sweepStart = 0, sweepStop = -1;
-        std::string aoTimingPath;
+        std::string aoTimingPath, rayTimingPath;
+        int rayWarmup = 300, rayMeasure = 1000;
+        std::string rayUpdateMode;
+        bool rayGatherAll = false, splitRayBlas = false, deviceLocalRayTriangles = true, deviceLocalSkinningOutput = true, deviceLocalSkinningInput = true, deviceLocalSkinningDelta = true;
         int aoWarmup = 60, aoMeasure = 240;
         int prepassMode = 0;
         bool verifyPrepass = false;
@@ -221,6 +224,53 @@ int main(int argc, char **argv)
                 prepassMode = 0;
             else if (option == "--ssao-view")
                 prepassMode = 5;
+            else if (option == "--skinning-delta-memory" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (value != "host" && value != "device")
+                    throw std::runtime_error("--skinning-delta-memory must be host|device");
+                deviceLocalSkinningDelta = value == "device";
+            }
+            else if (option == "--skinning-input-memory" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (value != "host" && value != "device")
+                    throw std::runtime_error("--skinning-input-memory must be host|device");
+                deviceLocalSkinningInput = value == "device";
+            }
+            else if (option == "--skinning-output-memory" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (value != "host" && value != "device")
+                    throw std::runtime_error("--skinning-output-memory must be host|device");
+                deviceLocalSkinningOutput = value == "device";
+            }
+            else if (option == "--ray-triangle-memory" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (value != "host" && value != "device")
+                    throw std::runtime_error("--ray-triangle-memory must be host|device");
+                deviceLocalRayTriangles = value == "device";
+            }
+            else if (option == "--ray-blas" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (value != "combined" && value != "split")
+                    throw std::runtime_error("--ray-blas must be combined|split");
+                splitRayBlas = value == "split";
+            }
+            else if (option == "--ray-gather" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (value != "all" && value != "dynamic")
+                    throw std::runtime_error("--ray-gather must be all|dynamic");
+                rayGatherAll = value == "all";
+            }
+            else if (option == "--ray-update-mode" && i + 1 < argc) {
+                rayUpdateMode = argv[++i];
+                if (rayUpdateMode != "every-frame" && rayUpdateMode != "reuse")
+                    throw std::runtime_error("--ray-update-mode must be every-frame|reuse");
+            }
+            else if (option == "--ray-timing" && i + 1 < argc)
+                rayTimingPath = argv[++i];
+            else if (option == "--ray-warmup" && i + 1 < argc)
+                rayWarmup = std::stoi(argv[++i]);
+            else if (option == "--ray-measure" && i + 1 < argc)
+                rayMeasure = std::stoi(argv[++i]);
             else if (option == "--ao-timing" && i + 1 < argc)
                 aoTimingPath = argv[++i];
             else if (option == "--ao-warmup" && i + 1 < argc)
@@ -427,6 +477,7 @@ int main(int argc, char **argv)
             else
                 throw std::runtime_error(
                     "Usage: VulkanRenderingLab [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
+                    "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
                     "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
                     "[--leg-ik left|right|both|walk|control] [--leg-ik-cycle-test] [--walk-controls-test] [--character-control-test] [--pose-panel-test] [--show-bones] [--animation name] [--animation-time seconds] [--skinning linear|dual-quaternion] "
@@ -565,7 +616,7 @@ int main(int argc, char **argv)
         auto createContext = [&]() {
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
-                                                          aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide);
+                                                          aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide,splitRayBlas,deviceLocalRayTriangles,deviceLocalSkinningOutput,deviceLocalSkinningInput,deviceLocalSkinningDelta);
             if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionTemporal(reflectionTemporal);}
             if (!animatedPath.empty())
             {
@@ -593,7 +644,37 @@ int main(int argc, char **argv)
                 result->StartCullingObserver();
             return result;
         };
+        if (!rayTimingPath.empty()) {
+            if (!rayScene || !aoTimingPath.empty() || verifyRay || verifyPrepass || rayCycle || resizeAfter ||
+                captureEveryFrame || !capturePath.empty() || animationControlsTest || temporalCycle ||
+                aoResolutionCycle || aoCycleTest || legIkCycle || characterControlTest || posePanelTest ||
+                walkControlsTest || cameraSweep != 0)
+                throw std::runtime_error("Ray timing requires a Ray Query scene without diagnostics, captures or state cycling");
+            if (rayWarmup < 0 || rayWarmup > 10000 || rayMeasure < 2 || rayMeasure > 10000)
+                throw std::runtime_error("Invalid ray timing warmup (0..10000) or samples (2..10000)");
+            frameLimit = rayWarmup + rayMeasure + 1; // Readback consumes the previous submission.
+            paused = true;
+        }
+        if (!rayUpdateMode.empty()) {
+            if (!rayScene || animatedPath.empty() || animationFrozen < 0 || !legIkSide.empty() ||
+                verifyRay || verifyPrepass || verifyCulling || rayCycle || reflectionTemporalCycle ||
+                animationControlsTest || temporalCycle || aoResolutionCycle || aoCycleTest || resizeAfter ||
+                characterControlTest || posePanelTest || walkControlsTest || cameraSweep != 0 ||
+                (!rayTimingPath.empty() && rayWarmup < 1))
+                throw std::runtime_error("Ray update comparison requires --animation-time, an animated ray scene, at least one warmup frame and no cycling or diagnostics");
+            paused = true;
+        }
         auto context = createContext();
+        context->SetRayGatherAll(rayGatherAll);
+        if (!rayUpdateMode.empty()) context->ConfigureFixedRayPose(rayUpdateMode == "reuse");
+        if (!rayTimingPath.empty()) {
+            context->StartRayTiming(rayTimingPath, rayWarmup, rayMeasure);
+            std::ofstream args(rayTimingPath + ".args.txt");
+            if (!args) throw std::runtime_error("Cannot create ray timing arguments file");
+            for (int i = 0; i < argc; ++i) args << std::quoted(argv[i]) << ' ';
+            args << '\n';
+            if (!args) throw std::runtime_error("Cannot write ray timing arguments file");
+        }
         if (!aoTimingPath.empty())
         {
             context->StartAoTiming(aoTimingPath, aoWarmup, aoMeasure);

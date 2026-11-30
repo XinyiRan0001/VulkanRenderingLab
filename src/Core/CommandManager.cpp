@@ -165,7 +165,7 @@ void CommandManager::CreateTimestampQueryPool()
     queryPoolInfo.queryType =
         VK_QUERY_TYPE_TIMESTAMP;
 
-    queryPoolInfo.queryCount = 28;
+    queryPoolInfo.queryCount = 32;
 
     VkResult result = vkCreateQueryPool(
         m_LogicalDevice.GetHandle(),
@@ -249,13 +249,16 @@ void CommandManager::RecordCommandBuffers()
             m_CommandBuffers[i],
             m_TimestampQueryPool,
             0,
-            28
+            32
         );
         vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,m_TimestampQueryPool,18);
         if(m_Skinning)m_Skinning->Record(m_CommandBuffers[i]);
         vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,m_TimestampQueryPool,19);
         vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,m_TimestampQueryPool,20);
-        if(m_Reflections)m_Reflections->RecordUpdates(m_CommandBuffers[i]);
+        if(m_Reflections)m_Reflections->RecordUpdates(m_CommandBuffers[i], m_TimestampQueryPool);
+        if (!m_Reflections || !m_Reflections->UpdatesEnabled())
+            for (uint32_t query = 28; query < 32; ++query)
+                vkCmdWriteTimestamp(m_CommandBuffers[i], VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_TimestampQueryPool, query);
         vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,m_TimestampQueryPool,21);
         vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,m_TimestampQueryPool,8);
         if(m_Prepass && (m_PrepassEnabled || m_RoughFilter) && !m_BenchmarkMode) m_Prepass->Record(m_CommandBuffers[i],m_VertexBuffer,m_IndexBuffer);
@@ -686,7 +689,7 @@ bool CommandManager::GetGpuTimingResult(
     GpuTimingResult& result
 ) const
 {
-    std::array<uint64_t, 28> timestamps{};
+    std::array<uint64_t, 32> timestamps{};
 
     VkResult queryResult = vkGetQueryPoolResults(
         m_LogicalDevice.GetHandle(),
@@ -732,11 +735,17 @@ bool CommandManager::GetGpuTimingResult(
     constexpr double nanosecondsToMilliseconds =
         1.0 / 1000000.0;
 
+    if (m_Reflections && m_Reflections->UpdatesEnabled()) {
+        const double millisecondsPerTick = nanosecondsPerTick * nanosecondsToMilliseconds;
+        result.gatherMs = double(timestamps[29] - timestamps[28]) * millisecondsPerTick;
+        result.blasUpdateMs = double(timestamps[30] - timestamps[29]) * millisecondsPerTick;
+        result.tlasUpdateMs = double(timestamps[31] - timestamps[30]) * millisecondsPerTick;
+    }
     result.reflectionTemporalMs=m_RoughFilter?double(timestamps[27]-timestamps[26])*nanosecondsPerTick*nanosecondsToMilliseconds:0;
     result.reflectionTraceMs=m_RoughFilter?double(timestamps[23]-timestamps[22])*nanosecondsPerTick*nanosecondsToMilliseconds:0;
     result.reflectionFilterMs=m_RoughFilter?double(timestamps[25]-timestamps[24])*nanosecondsPerTick*nanosecondsToMilliseconds:0;
     result.skinningMs = m_Skinning ? double(timestamps[19]-timestamps[18])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
-    result.accelerationUpdateMs = m_Reflections && m_Reflections->Dynamic() ? double(timestamps[21]-timestamps[20])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
+    result.accelerationUpdateMs = m_Reflections && m_Reflections->UpdatesEnabled() ? double(timestamps[21]-timestamps[20])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.temporalMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[17]-timestamps[16])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.resolveMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[15]-timestamps[14])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.blurMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[13]-timestamps[12])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;

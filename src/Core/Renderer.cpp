@@ -97,7 +97,14 @@ bool Renderer::DrawFrame()
         if (m_CommandManager.GetGpuTimingResult(timing))
         {
             if(m_AoTimingFile.is_open() && ++m_AoTimingSeen>m_AoTimingWarmup && m_AoTimingWritten<m_AoTimingExpected) {
-                m_AoTimingFile<<std::setprecision(10)<<m_AoTimingWritten<<','<<timing.skinningMs<<','<<timing.prepassMs<<','<<timing.ssaoMs<<','<<timing.blurMs<<','<<timing.resolveMs<<','<<timing.temporalMs<<','<<timing.mainPassMs<<','<<timing.totalGpuMs<<'\n';
+                if (!m_RayTiming) m_AoTimingFile<<std::setprecision(10)<<m_AoTimingWritten<<','<<timing.skinningMs<<','<<timing.prepassMs<<','<<timing.ssaoMs<<','<<timing.blurMs<<','<<timing.resolveMs<<','<<timing.temporalMs<<','<<timing.mainPassMs<<','<<timing.totalGpuMs<<'\n';
+                if (m_RayTiming) {
+                    m_AoTimingFile << std::setprecision(10) << m_AoTimingWritten << ',' << timing.skinningMs
+                        << ',' << timing.gatherMs << ',' << timing.blasUpdateMs << ',' << timing.tlasUpdateMs
+                        << ',' << timing.accelerationUpdateMs << ',' << timing.mainPassMs << ',' << timing.totalGpuMs
+                        << ',' << timing.reflectionTraceMs << ',' << timing.reflectionFilterMs << ',' << timing.reflectionTemporalMs
+                        << ',' << timing.prepassMs << '\n';
+                }
                 ++m_AoTimingWritten;
             }
             // =========================================================
@@ -477,10 +484,15 @@ void Renderer::StartBenchmark(int shadowMode)
         << benchmarkModeName
         << std::endl;
 }
-void Renderer::StartAoTiming(const std::string& path,int warmup,int samples,const std::string& metadata) {
+void Renderer::StartAoTiming(const std::string& path,int warmup,int samples,const std::string& metadata, bool rayTiming) {
+    m_RayTiming = rayTiming;
     if(warmup<0||samples<2)throw std::runtime_error("Invalid AO timing sample counts");
     m_AoTimingFile.open(path,std::ios::trunc);if(!m_AoTimingFile)throw std::runtime_error("Cannot create AO timing CSV");
-    m_AoTimingFile<<"# "<<metadata<<" warmup="<<warmup<<" measured="<<samples<<"\nframe,skinning_ms,prepass_ms,ssao_ms,blur_ms,resolve_ms,temporal_ms,main_ms,total_ms\n";
+    m_AoTimingFile << "# " << metadata << " warmup=" << warmup << " measured=" << samples << '\n';
+    if (m_RayTiming)
+        m_AoTimingFile << "frame,skinning_ms,gather_ms,blas_update_ms,tlas_update_ms,as_update_ms,main_ms,total_ms,reflection_trace_ms,reflection_filter_ms,reflection_temporal_ms,prepass_ms\n";
+    else
+        m_AoTimingFile << "frame,skinning_ms,prepass_ms,ssao_ms,blur_ms,resolve_ms,temporal_ms,main_ms,total_ms\n";
     m_AoTimingWarmup=warmup;m_AoTimingExpected=samples;m_AoTimingSeen=m_AoTimingWritten=0;m_Quiet=true;
 }
 void Renderer::FinishAoTiming() {

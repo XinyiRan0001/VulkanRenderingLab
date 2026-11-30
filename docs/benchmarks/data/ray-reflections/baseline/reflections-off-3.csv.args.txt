@@ -1,0 +1,1 @@
+"C:\\Users\\yesta\\Portfolio\\VulkanRenderingLab\\build\\Release\\VulkanRenderingLab.exe" "--ray-query-scene" "--animated-scene" "assets/models/character/character.glb" "--animation" "Hello" "--ray-reflections" "off" "--ray-timing" "build\\ray-benchmark\\reflections-off-3.csv" "--ray-warmup" "300" "--ray-measure" "1000"

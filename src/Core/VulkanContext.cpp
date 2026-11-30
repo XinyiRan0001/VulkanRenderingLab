@@ -66,7 +66,7 @@ const char* LightingViewName(int mode) {
 }
 }
 
-VulkanContext::VulkanContext(Window& window, const std::string& scenePath, uint32_t stressCount, bool verifyCulling, bool occlusionScene, bool mixedScene, bool verifyPrepass, bool halfAo, bool aoMotionScene, const std::string& animatedPath, bool rayScene, bool verifyRay, bool roughRayScene, const std::string& legIkSide)
+VulkanContext::VulkanContext(Window& window, const std::string& scenePath, uint32_t stressCount, bool verifyCulling, bool occlusionScene, bool mixedScene, bool verifyPrepass, bool halfAo, bool aoMotionScene, const std::string& animatedPath, bool rayScene, bool verifyRay, bool roughRayScene, const std::string& legIkSide, bool splitRayBlas, bool deviceLocalRayTriangles, bool deviceLocalSkinningOutput, bool deviceLocalSkinningInput, bool deviceLocalSkinningDelta)
     : m_Window(window)
 {
     // =========================================================
@@ -1075,22 +1075,38 @@ m_GraphicsPipeline =
         << "[Context] Creating vertex buffer..."
         << std::endl;
 
+    const bool localSkinningOutput = m_AnimationRig && deviceLocalSkinningOutput;
+    const auto hostMemory = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     m_VertexBuffer = std::make_unique<Buffer>(
-        *m_PhysicalDevice,
-        *m_LogicalDevice,
-        vertexBufferSize,
-        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
-    );
-
-    m_VertexBuffer->UploadData(
-        combinedMesh.vertices.data(),
-        sizeof(Vertex)*combinedMesh.vertices.size()
-    );
-
-    if(m_AnimationRig)m_Skinning=std::make_unique<GpuSkinning>(*m_PhysicalDevice,*m_LogicalDevice,*m_AnimationRig,combinedMesh,*m_VertexBuffer,verifyPrepass,characterPlacement);
-    if(m_Reflections)m_Reflections->Build(combinedMesh,verifyRay,m_Skinning?m_VertexBuffer.get():nullptr);
+        *m_PhysicalDevice, *m_LogicalDevice, vertexBufferSize,
+        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+            (localSkinningOutput ? VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT : 0),
+        localSkinningOutput ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT : hostMemory);
+    const VkDeviceSize initialVertexBytes = sizeof(Vertex) * combinedMesh.vertices.size();
+    if (localSkinningOutput) {
+        Buffer staging(*m_PhysicalDevice, *m_LogicalDevice, initialVertexBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, hostMemory);
+        staging.UploadData(combinedMesh.vertices.data(), initialVertexBytes);
+        staging.CopyTo(*m_VertexBuffer, initialVertexBytes);
+    } else {
+        m_VertexBuffer->UploadData(combinedMesh.vertices.data(), initialVertexBytes);
+    }
+    if (m_AnimationRig) {
+        VkPhysicalDeviceMemoryProperties memory{};
+        vkGetPhysicalDeviceMemoryProperties(m_PhysicalDevice->GetHandle(), &memory);
+        const auto& type = memory.memoryTypes[m_VertexBuffer->GetMemoryTypeIndex()];
+        std::cout << "[Skinning Output Memory] policy=" << (localSkinningOutput ? "device" : "host")
+            << " type=" << m_VertexBuffer->GetMemoryTypeIndex() << " heap=" << type.heapIndex
+            << " flags=" << type.propertyFlags << " bytes=" << vertexBufferSize << '\n';
+        m_Skinning = std::make_unique<GpuSkinning>(*m_PhysicalDevice, *m_LogicalDevice, *m_AnimationRig,
+            combinedMesh, *m_VertexBuffer, verifyPrepass, characterPlacement, localSkinningOutput, deviceLocalSkinningInput, deviceLocalSkinningDelta);
+    }
+    if (m_Reflections) {
+        uint32_t dynamicVertices = 0;
+        if (m_AnimationRig)
+            for (const auto& primitive : m_AnimationRig->primitives)
+                dynamicVertices += uint32_t(primitive.vertices.size());
+        m_Reflections->Build(combinedMesh, verifyRay, m_Skinning ? m_VertexBuffer.get() : nullptr, dynamicVertices, splitRayBlas, deviceLocalRayTriangles);
+    }
     std::cout
         << "[Context] Vertex buffer uploaded."
         << std::endl;
@@ -3950,6 +3966,14 @@ void VulkanContext::DrawFrame()
     if(m_ScenePrepass) m_ScenePrepass->MarkSubmitted();
     if (m_GpuCulling && !m_BenchmarkDirect) m_GpuCulling->MarkSubmitted();
     if (m_HiZInspector) m_HiZInspector->MarkSubmitted();
+    if (m_ReuseRayAfterSubmission) {
+        // The first submission skins the selected pose and updates both acceleration structures.
+        // Wait before re-recording so the reused geometry is complete and command buffers are idle.
+        m_Renderer->WaitForFrame();
+        m_Reflections->ReuseUpdates();
+        m_CommandManager->Refresh();
+        m_ReuseRayAfterSubmission = false;
+    }
 }
 void VulkanContext::SetInspection(int materialView, int lightingView, float environmentDegrees)
 {
@@ -4276,4 +4300,44 @@ void VulkanContext::RunPosePanelTest(int frame){
     if(frame==43)slider(PoseSettings::RestTilt,23.f/30.f);
     if(frame==44)click(150,54);
     if(frame==45)click(160,PoseControls::ActionTop+44);
+}
+
+void VulkanContext::SetRayGatherAll(bool enabled)
+{
+    if (!m_Reflections) return;
+    m_Renderer->WaitForFrame();
+    m_Reflections->SetGatherAll(enabled);
+    m_CommandManager->Refresh();
+}
+
+void VulkanContext::ConfigureFixedRayPose(bool reuseUpdates)
+{
+    if (!m_AnimationRig || !m_Reflections || !m_Reflections->Dynamic())
+        throw std::runtime_error("Fixed ray pose requires an animated Ray Query scene");
+    m_AnimationControls.playing = false;
+    m_AnimationControls.visible = false;
+    m_PointLightAnimationEnabled = false;
+    m_ReuseRayAfterSubmission = reuseUpdates;
+    m_AoTimingActive = true; // Lock input and reject resize during this controlled experiment.
+}
+
+void VulkanContext::StartRayTiming(const std::string& path, int warmup, int samples)
+{
+    const auto& properties = m_PhysicalDevice->GetProperties();
+    std::ostringstream metadata;
+    metadata << "device=" << properties.deviceName << " driverRaw=" << properties.driverVersion
+        << " width=" << Extent().width << " height=" << Extent().height
+        << " reflections=" << m_Reflections->Enabled() << " stylized=" << m_Reflections->Stylized()
+        << " skinningDeltaMemory=" << (m_Skinning && m_Skinning->DeviceLocalDelta() ? "device" : "host")
+        << " skinningInputMemory=" << (m_Skinning && m_Skinning->DeviceLocalInput() ? "device" : "host")
+        << " skinningMemory=" << (m_Skinning && m_Skinning->DeviceLocalOutput() ? "device" : "host")
+        << " triangleMemory=" << (m_Reflections->DeviceLocalTriangles() ? "device" : "host")
+        << " blas=" << (m_Reflections->SplitBlas() ? "split" : "combined")
+        << " gather=" << (m_Reflections->GatherAll() ? "all" : "dynamic") << " gatherTriangles=" << m_Reflections->GatherCount()
+        << " dynamicAS=" << m_Reflections->Dynamic()
+        << " updateMode=" << (m_ReuseRayAfterSubmission ? "reuse" : "every-frame")
+        << " animationPlaying=" << m_AnimationControls.playing << " animationTime=" << m_AnimationControls.time
+        << " animationStep=1/60 light=frozen";
+    m_Renderer->StartAoTiming(path, warmup, samples, metadata.str(), true);
+    m_AoTimingActive = true;
 }

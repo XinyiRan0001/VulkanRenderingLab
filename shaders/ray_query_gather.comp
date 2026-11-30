@@ -8,7 +8,21 @@ layout(push_constant) uniform Settings{uint count;} settings;
 vec4 position(uint i){uint b=i*15;return vec4(vertices[b],vertices[b+1],vertices[b+2],1);}
 vec4 normal(uint i){uint b=i*15+6;return vec4(vertices[b],vertices[b+1],vertices[b+2],0);}
 vec2 uv(uint i){uint b=i*15+9;return vec2(vertices[b],vertices[b+1]);}
-void main(){uint i=gl_GlobalInvocationID.x;if(i>=settings.count)return;uvec3 ids=indices[i].xyz;
-triangles[i].a=position(ids.x);triangles[i].b=position(ids.y);triangles[i].c=position(ids.z);
-triangles[i].na=normal(ids.x);triangles[i].nb=normal(ids.y);triangles[i].nc=normal(ids.z);
-triangles[i].uv01=vec4(uv(ids.x),uv(ids.y));triangles[i].uv2=vec4(uv(ids.z),0,0);}
+void main()
+{
+    uint workIndex = gl_GlobalInvocationID.x;
+    if (workIndex >= settings.count)
+        return;
+
+    uvec4 entry = indices[workIndex];
+    uvec3 vertexIds = entry.xyz;
+    uint triangleIndex = entry.w;
+    triangles[triangleIndex].a = position(vertexIds.x);
+    triangles[triangleIndex].b = position(vertexIds.y);
+    triangles[triangleIndex].c = position(vertexIds.z);
+    triangles[triangleIndex].na = normal(vertexIds.x);
+    triangles[triangleIndex].nb = normal(vertexIds.y);
+    triangles[triangleIndex].nc = normal(vertexIds.z);
+    triangles[triangleIndex].uv01 = vec4(uv(vertexIds.x), uv(vertexIds.y));
+    triangles[triangleIndex].uv2 = vec4(uv(vertexIds.z), 0, 0);
+}

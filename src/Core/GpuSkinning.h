@@ -15,7 +15,7 @@ class GpuSkinning
         return vertices * (sizeof(Vertex) + 16);
     }
     GpuSkinning(const PhysicalDevice &, const LogicalDevice &, const AnimationRig &, const MeshData &,
-                Buffer &output, bool verify, glm::mat4 placement=glm::mat4(1));
+                Buffer &output, bool verify, glm::mat4 placement=glm::mat4(1), bool deviceLocalOutput=false, bool deviceLocalInput=false, bool deviceLocalDelta=false);
     ~GpuSkinning();
     void Update(size_t clip, float seconds, bool loop=true);
     void UpdatePose(RigPose pose);
@@ -25,6 +25,9 @@ class GpuSkinning
     void MarkSubmitted();
     void ReadCompleted();
     const std::vector<float>& CompletedVertices() const {return m_LastGpuData;}
+    bool DeviceLocalDelta() const { return m_DeviceLocalDelta; }
+    bool DeviceLocalInput() const { return m_DeviceLocalInput; }
+    bool DeviceLocalOutput() const { return m_DeviceLocalOutput; }
     uint32_t PreviousOffset() const
     {
         return uint32_t(m_Input.size() * sizeof(Vertex) / 4);
@@ -66,8 +69,11 @@ class GpuSkinning
     RigPose m_Current, m_Previous;
     std::vector<glm::vec4> m_PoseData, m_LastData;
     std::vector<float> m_LastGpuData;
-    std::unique_ptr<Buffer> m_InputBuffer, m_PoseBuffer, m_DeltaBuffer;
+    std::unique_ptr<Buffer> m_InputBuffer, m_PoseBuffer, m_DeltaBuffer, m_OutputReadback;
     bool m_Valid = false, m_Verify = false, m_Pending = false;
+    bool m_DeviceLocalDelta = false;
+    bool m_DeviceLocalInput = false;
+    bool m_DeviceLocalOutput = false;
     bool m_DualQuaternion = true;
     bool m_SurfaceNormals = true;
     glm::mat4 m_Placement{1};

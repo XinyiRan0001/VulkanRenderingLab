@@ -43,7 +43,7 @@ RayQueryReflections::RayQueryReflections(const PhysicalDevice &physical, const L
             {2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
             {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
             {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-            {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+            {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
             {7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
              VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
             {8,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
@@ -92,6 +92,8 @@ void RayQueryReflections::Release()
         m_Destroy(d, m_Tlas, nullptr);
     if (m_Blas)
         m_Destroy(d, m_Blas, nullptr);
+    if (m_StaticBlas)
+        m_Destroy(d, m_StaticBlas, nullptr);
     if (m_Pool)
         vkDestroyDescriptorPool(d, m_Pool, nullptr);
     if (m_Layout)
@@ -99,7 +101,7 @@ void RayQueryReflections::Release()
 }
 void RayQueryReflections::Update()
 {
-    glm::vec4 settings[2]={{m_Enabled ? (m_Stylized ? 2.f : 1.f) : 0.f, float(m_Debug), .002f, 100.f},{m_HasFilter?1.f:0.f,m_Filtered?1.f:0.f,0,0}};
+    glm::vec4 settings[2]={{m_Enabled ? (m_Stylized ? 2.f : 1.f) : 0.f, float(m_Debug), .002f, 100.f},{m_HasFilter?1.f:0.f,m_Filtered?1.f:0.f,m_SplitBlas?1.f:0.f,0}};
     m_Settings->UploadData(&settings, sizeof(settings));
 }
 void RayQueryReflections::Submit(const std::function<void(VkCommandBuffer)> &record)
@@ -137,12 +139,16 @@ void RayQueryReflections::Submit(const std::function<void(VkCommandBuffer)> &rec
         throw;
     }
 }
-void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer *deformed)
+void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer *deformed, uint32_t dynamicVertexCount, bool splitBlas, bool deviceLocalTriangles)
 {
     if (m_Blas)
         throw std::runtime_error("Static ray scene already built");
     m_Dynamic = deformed != nullptr;
+    m_DeviceLocalTriangles = deviceLocalTriangles;
     m_Verify = verify;
+    if (dynamicVertexCount == UINT32_MAX) dynamicVertexCount = uint32_t(mesh.vertices.size());
+    if (dynamicVertexCount > mesh.vertices.size())
+        throw std::runtime_error("Dynamic ray vertex range exceeds mesh vertices");
     for (const auto &sub : mesh.subMeshes)
     {
         const auto &material = mesh.materials.at(sub.materialId);
@@ -181,7 +187,7 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
                 const auto &vc = mesh.vertices[mesh.indices[index + 2]];
                 tri.uv01 = {va.texCoord[0], va.texCoord[1], vb.texCoord[0], vb.texCoord[1]};
                 tri.uv2 = {vc.texCoord[0], vc.texCoord[1], 0, 0};
-                m_Map.push_back({mesh.indices[index], mesh.indices[index + 1], mesh.indices[index + 2], 0});
+                m_Map.push_back({mesh.indices[index], mesh.indices[index + 1], mesh.indices[index + 2], uint32_t(m_Data.size())});
                 m_Data.push_back(tri);
             }
         }
@@ -197,22 +203,46 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
     m_Triangles = std::make_unique<Buffer>(
         m_Physical, m_Device, m_Data.size() * sizeof(Triangle),
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
-        host);
-    m_Triangles->UploadData(m_Data.data(), m_Triangles->GetSize());
-    std::vector<uint32_t> indices;
-    for (uint32_t i = 0; i < m_Data.size(); ++i)
-        for (uint32_t k = 0; k < 3; ++k)
-            indices.push_back(i * 10 + k);
-    m_Indices =
-        std::make_unique<Buffer>(m_Physical, m_Device, indices.size() * 4,
-                                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-                                     VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
-                                 host);
-    m_Indices->UploadData(indices.data(), m_Indices->GetSize());
+            VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+            (m_DeviceLocalTriangles ? VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT : 0),
+        m_DeviceLocalTriangles ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT : host);
+    if (m_DeviceLocalTriangles) {
+        Buffer staging(m_Physical, m_Device, m_Triangles->GetSize(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host);
+        staging.UploadData(m_Data.data(), staging.GetSize());
+        staging.CopyTo(*m_Triangles, staging.GetSize());
+        if (m_Verify && m_Dynamic)
+            m_TriangleReadback = std::make_unique<Buffer>(m_Physical, m_Device, m_Triangles->GetSize(),
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT, host);
+    } else {
+        m_Triangles->UploadData(m_Data.data(), m_Triangles->GetSize());
+    }
+    VkPhysicalDeviceMemoryProperties memoryProperties{};
+    vkGetPhysicalDeviceMemoryProperties(m_Physical.GetHandle(), &memoryProperties);
+    const auto& memoryType = memoryProperties.memoryTypes[m_Triangles->GetMemoryTypeIndex()];
+    std::cout << "[Ray Triangle Memory] policy=" << (m_DeviceLocalTriangles ? "device" : "host")
+        << " type=" << m_Triangles->GetMemoryTypeIndex() << " heap=" << memoryType.heapIndex
+        << " flags=" << memoryType.propertyFlags << " bytes=" << m_Triangles->GetSize() << '\n';
     m_Metadata = std::make_unique<Buffer>(m_Physical, m_Device, m_Map.size() * 16,
                                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host);
-    m_Metadata->UploadData(m_Map.data(), m_Metadata->GetSize());
+    // Keep primitive IDs and hit shading stable. Only the gather work list is reordered.
+    auto gatherMap = m_Map;
+    const auto staticBegin = std::stable_partition(gatherMap.begin(), gatherMap.end(),
+        [dynamicVertexCount](const glm::uvec4& triangle) {
+            return triangle.x < dynamicVertexCount || triangle.y < dynamicVertexCount || triangle.z < dynamicVertexCount;
+        });
+    m_DynamicTriangleCount = uint32_t(std::distance(gatherMap.begin(), staticBegin));
+    m_Metadata->UploadData(gatherMap.data(), m_Metadata->GetSize());
+    m_SplitBlas = splitBlas && m_Dynamic && m_DynamicTriangleCount > 0 && m_DynamicTriangleCount < m_Data.size();
+    if (m_SplitBlas && m_DynamicTriangleCount > 0xffffffu)
+        throw std::runtime_error("Split BLAS metadata offset exceeds the instance custom index range");
+    m_InstanceCount = m_SplitBlas ? 2 : 1;
+    std::vector<uint32_t> indices;
+    for (const auto& entry : (m_SplitBlas ? gatherMap : m_Map))
+        for (uint32_t corner = 0; corner < 3; ++corner)
+            indices.push_back(entry.w * 10 + corner);
+    m_Indices = std::make_unique<Buffer>(m_Physical, m_Device, indices.size() * sizeof(uint32_t),
+        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, host);
+    m_Indices->UploadData(indices.data(), m_Indices->GetSize());
     m_AtlasPixels = mesh.images.empty() ? TextureData{1, 1, 4, {255, 255, 255, 255}} : mesh.images[0];
     m_Atlas = std::make_unique<TextureImage>(m_Physical, m_Device, m_AtlasPixels, true, !mesh.images.empty());
     VkPhysicalDeviceAccelerationStructurePropertiesKHR properties{
@@ -220,17 +250,18 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
     VkPhysicalDeviceProperties2 properties2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
     properties2.pNext = &properties;
     vkGetPhysicalDeviceProperties2(m_Physical.GetHandle(), &properties2);
-    if (m_Data.size() > properties.maxPrimitiveCount ||
+    if (m_InstanceCount > properties.maxInstanceCount || m_Data.size() > properties.maxPrimitiveCount ||
         m_Triangles->GetSize() > m_Physical.GetProperties().limits.maxStorageBufferRange)
         throw std::runtime_error("Ray scene exceeds device limits");
     const auto build = [&](VkAccelerationStructureTypeKHR type, VkAccelerationStructureGeometryKHR &geom,
                            uint32_t count, std::unique_ptr<Buffer> &backing,
-                           VkAccelerationStructureKHR &output) {
+                           VkAccelerationStructureKHR &output, std::unique_ptr<Buffer>& scratch,
+                           VkDeviceAddress& scratchAddress, bool allowUpdate) {
         VkAccelerationStructureBuildGeometryInfoKHR info{
             VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
         info.type = type;
         info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
-                     (m_Dynamic ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR : 0);
+                     (allowUpdate ? VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR : 0);
         info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
         info.geometryCount = 1;
         info.pGeometries = &geom;
@@ -247,17 +278,13 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
         create.type = type;
         Check(m_Create(d, &create, nullptr, &output));
         VkDeviceSize alignment = properties.minAccelerationStructureScratchOffsetAlignment;
-        auto &scratch =
-            type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR ? m_BlasScratch : m_TlasScratch;
         scratch = std::make_unique<Buffer>(
             m_Physical, m_Device, std::max(sizes.buildScratchSize, sizes.updateScratchSize) + alignment - 1,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         info.dstAccelerationStructure = output;
         info.scratchData.deviceAddress = (scratch->Address() + alignment - 1) / alignment * alignment;
-        (type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR ? m_BlasScratchAddress
-                                                                 : m_TlasScratchAddress) =
-            info.scratchData.deviceAddress;
+        scratchAddress = info.scratchData.deviceAddress;
         VkAccelerationStructureBuildRangeInfoKHR range{count, 0, 0, 0};
         const auto *ranges = &range;
         Submit([&](VkCommandBuffer cmd) {
@@ -273,25 +300,35 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
         });
     };
     auto triangles = Geometry();
-    build(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, triangles, uint32_t(m_Data.size()), m_BlasBuffer,
-          m_Blas);
-    VkAccelerationStructureDeviceAddressInfoKHR address{
-        VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
-    address.accelerationStructure = m_Blas;
-    VkAccelerationStructureInstanceKHR instance{};
-    for (int k = 0; k < 3; ++k)
-        instance.transform.matrix[k][k] = 1;
-    instance.mask = 255;
-    instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-    instance.accelerationStructureReference = m_Address(d, &address);
-    m_Instances =
-        std::make_unique<Buffer>(m_Physical, m_Device, sizeof(instance),
-                                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-                                     VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
-                                 host);
-    m_Instances->UploadData(&instance, sizeof(instance));
+    const uint32_t updatedTriangles = m_SplitBlas ? m_DynamicTriangleCount : uint32_t(m_Data.size());
+    build(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, triangles, updatedTriangles, m_BlasBuffer,
+          m_Blas, m_BlasScratch, m_BlasScratchAddress, m_Dynamic);
+    if (m_SplitBlas) {
+        auto staticGeometry = Geometry(m_DynamicTriangleCount);
+        std::unique_ptr<Buffer> staticScratch;
+        VkDeviceAddress staticScratchAddress = 0;
+        build(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, staticGeometry,
+            uint32_t(m_Data.size()) - m_DynamicTriangleCount, m_StaticBlasBuffer, m_StaticBlas,
+            staticScratch, staticScratchAddress, false);
+    }
+    std::vector<VkAccelerationStructureInstanceKHR> sceneInstances(m_InstanceCount);
+    for (uint32_t i = 0; i < m_InstanceCount; ++i) {
+        auto& instance = sceneInstances[i];
+        for (int axis = 0; axis < 3; ++axis) instance.transform.matrix[axis][axis] = 1;
+        instance.mask = 255;
+        instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+        instance.instanceCustomIndex = i == 0 ? 0 : m_DynamicTriangleCount;
+        VkAccelerationStructureDeviceAddressInfoKHR address{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+        address.accelerationStructure = i == 0 ? m_Blas : m_StaticBlas;
+        instance.accelerationStructureReference = m_Address(d, &address);
+    }
+    const auto instanceBytes = sceneInstances.size() * sizeof(VkAccelerationStructureInstanceKHR);
+    m_Instances = std::make_unique<Buffer>(m_Physical, m_Device, instanceBytes,
+        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, host);
+    m_Instances->UploadData(sceneInstances.data(), instanceBytes);
     auto top = Instances();
-    build(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, top, 1, m_TlasBuffer, m_Tlas);
+    build(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, top, m_InstanceCount, m_TlasBuffer, m_Tlas,
+        m_TlasScratch, m_TlasScratchAddress, m_Dynamic);
     m_Checks = std::make_unique<Buffer>(m_Physical, m_Device, 128 * sizeof(CheckRay),
                                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host);
     VkWriteDescriptorSetAccelerationStructureKHR as{
@@ -373,12 +410,13 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
         Check(result);
     }
     std::cout << "[Ray Query Build] " << (m_Dynamic ? "updatable" : "static")
-              << " triangles=" << m_Data.size() << " BLAS=1 TLAS=1 scratch_alignment="
+              << " triangles=" << m_Data.size() << " dynamicTriangles=" << m_DynamicTriangleCount << " BLAS=" << m_InstanceCount << " TLAS=1 instances=" << m_InstanceCount << " scratch_alignment="
               << properties.minAccelerationStructureScratchOffsetAlignment << '\n';
+    Update();
     if (verify)
         Verify();
 }
-VkAccelerationStructureGeometryKHR RayQueryReflections::Geometry() const
+VkAccelerationStructureGeometryKHR RayQueryReflections::Geometry(uint32_t firstTriangle) const
 {
     VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
     geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
@@ -390,7 +428,7 @@ VkAccelerationStructureGeometryKHR RayQueryReflections::Geometry() const
     t.vertexStride = 16;
     t.maxVertex = uint32_t((m_Data.size() - 1) * 10 + 2);
     t.indexType = VK_INDEX_TYPE_UINT32;
-    t.indexData.deviceAddress = m_Indices->Address();
+    t.indexData.deviceAddress = m_Indices->Address() + VkDeviceSize(firstTriangle) * 3 * sizeof(uint32_t);
     return geometry;
 }
 VkAccelerationStructureGeometryKHR RayQueryReflections::Instances() const
@@ -401,10 +439,12 @@ VkAccelerationStructureGeometryKHR RayQueryReflections::Instances() const
     geometry.geometry.instances.data.deviceAddress = m_Instances->Address();
     return geometry;
 }
-void RayQueryReflections::RecordUpdates(VkCommandBuffer cmd) const
+void RayQueryReflections::RecordUpdates(VkCommandBuffer cmd, VkQueryPool timingPool) const
 {
-    if (!m_Dynamic)
+    if (!UpdatesEnabled())
         return;
+    if (timingPool)
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timingPool, 28);
     VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
     barrier.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
@@ -414,9 +454,9 @@ void RayQueryReflections::RecordUpdates(VkCommandBuffer cmd) const
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Gather);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_GatherLayout, 0, 1, &m_Set, 0, nullptr);
-    uint32_t count = uint32_t(m_Data.size());
+    uint32_t count = GatherCount();
     vkCmdPushConstants(cmd, m_GatherLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 4, &count);
-    vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
+    if (count) vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
     barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -449,15 +489,21 @@ void RayQueryReflections::RecordUpdates(VkCommandBuffer cmd) const
         const auto *ranges = &range;
         m_Build(cmd, 1, &info, &ranges);
     };
+    if (timingPool)
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool, 29);
     auto triangles = Geometry();
-    build(m_Blas, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, triangles, count, m_BlasScratchAddress);
+    build(m_Blas, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, triangles, m_SplitBlas ? m_DynamicTriangleCount : uint32_t(m_Data.size()), m_BlasScratchAddress);
+    if (timingPool)
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool, 30);
     barrier.srcAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
     barrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                          VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, 0, 1, &barrier, 0, nullptr,
                          0, nullptr);
     auto instances = Instances();
-    build(m_Tlas, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, instances, 1, m_TlasScratchAddress);
+    build(m_Tlas, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, instances, m_InstanceCount, m_TlasScratchAddress);
+    if (timingPool)
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timingPool, 31);
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1,
                          &barrier, 0, nullptr, 0, nullptr);
@@ -471,7 +517,12 @@ void RayQueryReflections::ReadCompleted(const std::vector<float> *vertices)
     if (!m_Pending)
         return;
     m_Pending = false;
-    m_Triangles->DownloadData(m_Data.data(), m_Triangles->GetSize());
+    if (m_DeviceLocalTriangles) {
+        m_Triangles->CopyTo(*m_TriangleReadback, m_Triangles->GetSize());
+        m_TriangleReadback->DownloadData(m_Data.data(), m_TriangleReadback->GetSize());
+    } else {
+        m_Triangles->DownloadData(m_Data.data(), m_Triangles->GetSize());
+    }
     if (!vertices || vertices->empty())
         throw std::runtime_error("Dynamic ray verification needs completed skinned vertices");
     float error = 0;

@@ -73,6 +73,7 @@ layout(location = 0) out vec4 outColor;
 layout(set=1,binding=0) uniform accelerationStructureEXT rayScene;
 struct RayTriangle{vec4 a,b,c,na,nb,nc,color,properties,uv01,uv2;};
 layout(set=1,binding=1,std430) readonly buffer RayTriangles{RayTriangle rayTriangles[];};
+layout(set=1,binding=5,std430) readonly buffer RayPrimitiveMap{uvec4 rayPrimitiveMap[];};
 layout(set=1,binding=2) uniform RaySettings{vec4 settings;vec4 filterSettings;} ray;
 layout(set=1,binding=7) uniform sampler2D rayAtlas;
 #ifndef ROUGH_COMPUTE
@@ -738,10 +739,24 @@ vec3 RotateEnvironment(vec3 direction)
 }
 
 #ifdef ENABLE_RAY_QUERY
+uint RayTriangleIndex(rayQueryEXT query)
+{
+    uint primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+    if (ray.filterSettings.z < 0.5) return primitive;
+    uint entry = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) + primitive;
+    return rayPrimitiveMap[entry].w;
+}
+uint CandidateRayTriangleIndex(rayQueryEXT query)
+{
+    uint primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+    if (ray.filterSettings.z < 0.5) return primitive;
+    uint entry = rayQueryGetIntersectionInstanceCustomIndexEXT(query, false) + primitive;
+    return rayPrimitiveMap[entry].w;
+}
 vec2 RayUv(RayTriangle t,vec2 bary){return t.uv01.xy*(1-bary.x-bary.y)+t.uv01.zw*bary.x+t.uv2.xy*bary.y;}
 void ProceedMirror(rayQueryEXT query){while(rayQueryProceedEXT(query)){
     if(rayQueryGetIntersectionTypeEXT(query,false)==gl_RayQueryCandidateIntersectionTriangleEXT){
-        RayTriangle t=rayTriangles[rayQueryGetIntersectionPrimitiveIndexEXT(query,false)];bool accept=true;
+        RayTriangle t=rayTriangles[CandidateRayTriangleIndex(query)];bool accept=true;
         if((int(t.properties.w)&2)!=0){vec2 bary=rayQueryGetIntersectionBarycentricsEXT(query,false);float alpha=t.color.a;if((int(t.properties.w)&1)!=0)alpha*=textureLod(rayAtlas,RayUv(t,bary),0).a;accept=alpha>=.5;}
         if(accept)rayQueryConfirmIntersectionEXT(query);
     }
@@ -817,7 +832,7 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
             return environment;
         }
         float segmentDistance=rayQueryGetIntersectionTEXT(query,true);
-        triangle=rayTriangles[rayQueryGetIntersectionPrimitiveIndexEXT(query,true)];
+        triangle=rayTriangles[RayTriangleIndex(query)];
         bary=rayQueryGetIntersectionBarycentricsEXT(query,true);
         normal=normalize(triangle.na.xyz*(1-bary.x-bary.y)+triangle.nb.xyz*bary.x+triangle.nc.xyz*bary.y);
         if(dot(normal,direction)>0)normal=-normal;
@@ -1271,7 +1286,7 @@ vec4 ReflectionHitGuide(vec3 world,vec3 normal,vec3 viewDirection){
     ProceedMirror(query);
     if(rayQueryGetIntersectionTypeEXT(query,true)!=gl_RayQueryCommittedIntersectionTriangleEXT)
         return vec4(0,0,0,-1); // Environment; invalid receiver uses zero instead.
-    RayTriangle triangle=rayTriangles[rayQueryGetIntersectionPrimitiveIndexEXT(query,true)];
+    RayTriangle triangle=rayTriangles[RayTriangleIndex(query)];
     vec2 bary=rayQueryGetIntersectionBarycentricsEXT(query,true);
     vec3 hitNormal=normalize(triangle.na.xyz*(1-bary.x-bary.y)+triangle.nb.xyz*bary.x+triangle.nc.xyz*bary.y);
     if(dot(hitNormal,direction)>0)hitNormal=-hitNormal;

@@ -99,8 +99,8 @@ MeshData GpuSkinning::BuildMesh(const AnimationRig &rig, MeshData mesh, bool inc
     return mesh;
 }
 GpuSkinning::GpuSkinning(const PhysicalDevice &physical, const LogicalDevice &device, const AnimationRig &rig,
-                         const MeshData &mesh, Buffer &output, bool verify, glm::mat4 placement)
-    : m_Device(device), m_Rig(rig), m_Output(output), m_Verify(verify), m_Placement(placement)
+                         const MeshData &mesh, Buffer &output, bool verify, glm::mat4 placement, bool deviceLocalOutput, bool deviceLocalInput, bool deviceLocalDelta)
+    : m_Device(device), m_Rig(rig), m_Output(output), m_Verify(verify), m_DeviceLocalDelta(deviceLocalDelta), m_DeviceLocalInput(deviceLocalInput), m_DeviceLocalOutput(deviceLocalOutput), m_Placement(placement)
 {
     auto limits = physical.GetProperties().limits;
     if (output.GetSize() > limits.maxStorageBufferRange)
@@ -173,20 +173,49 @@ GpuSkinning::GpuSkinning(const PhysicalDevice &physical, const LogicalDevice &de
     m_Current = rig.BindPose();
     m_Previous = m_Current;
     m_PoseData = PoseData(m_Current, m_Previous);
-    const auto make = [&](VkDeviceSize bytes) {
+    const auto make = [&](VkDeviceSize bytes, bool deviceLocal = false) {
         if (bytes > limits.maxStorageBufferRange)
             throw std::runtime_error("Skinning storage exceeds device range");
-        return std::make_unique<Buffer>(physical, device, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        return std::make_unique<Buffer>(physical, device, bytes,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | (deviceLocal ? VK_BUFFER_USAGE_TRANSFER_DST_BIT : 0),
+            deviceLocal ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT :
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     };
     auto d = device.GetHandle();
     try
     {
-        m_InputBuffer = make(m_Input.size() * sizeof(Input));
-        m_InputBuffer->UploadData(m_Input.data(), m_InputBuffer->GetSize());
-        m_DeltaBuffer = make(m_Deltas.size() * sizeof(Delta));
-        m_DeltaBuffer->UploadData(m_Deltas.data(), m_DeltaBuffer->GetSize());
+        if (m_Verify && m_DeviceLocalOutput)
+            m_OutputReadback = std::make_unique<Buffer>(physical, device, output.GetSize(),
+                VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        m_InputBuffer = make(m_Input.size() * sizeof(Input), m_DeviceLocalInput);
+        if (m_DeviceLocalInput) {
+            Buffer staging(physical, device, m_InputBuffer->GetSize(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            staging.UploadData(m_Input.data(), staging.GetSize());
+            staging.CopyTo(*m_InputBuffer, staging.GetSize());
+        } else {
+            m_InputBuffer->UploadData(m_Input.data(), m_InputBuffer->GetSize());
+        }
+        VkPhysicalDeviceMemoryProperties memory{};
+        vkGetPhysicalDeviceMemoryProperties(physical.GetHandle(), &memory);
+        const auto& inputType = memory.memoryTypes[m_InputBuffer->GetMemoryTypeIndex()];
+        std::cout << "[Skinning Input Memory] policy=" << (m_DeviceLocalInput ? "device" : "host")
+            << " type=" << m_InputBuffer->GetMemoryTypeIndex() << " heap=" << inputType.heapIndex
+            << " flags=" << inputType.propertyFlags << " bytes=" << m_InputBuffer->GetSize() << '\n';
+        m_DeltaBuffer = make(m_Deltas.size() * sizeof(Delta), m_DeviceLocalDelta);
+        if (m_DeviceLocalDelta) {
+            Buffer staging(physical, device, m_DeltaBuffer->GetSize(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            staging.UploadData(m_Deltas.data(), staging.GetSize());
+            staging.CopyTo(*m_DeltaBuffer, staging.GetSize());
+        } else {
+            m_DeltaBuffer->UploadData(m_Deltas.data(), m_DeltaBuffer->GetSize());
+        }
+        const auto& deltaType = memory.memoryTypes[m_DeltaBuffer->GetMemoryTypeIndex()];
+        std::cout << "[Skinning Delta Memory] policy=" << (m_DeviceLocalDelta ? "device" : "host")
+            << " type=" << m_DeltaBuffer->GetMemoryTypeIndex() << " heap=" << deltaType.heapIndex
+            << " flags=" << deltaType.propertyFlags << " bytes=" << m_DeltaBuffer->GetSize() << '\n';
         m_PoseBuffer = make(m_PoseData.size() * sizeof(glm::vec4));
         m_PoseBuffer->UploadData(m_PoseData.data(), m_PoseBuffer->GetSize());
         VkDescriptorSetLayoutBinding bindings[4]{};
@@ -412,7 +441,12 @@ void GpuSkinning::ReadCompleted()
     m_Pending = false;
     m_LastGpuData.resize(size_t(m_Output.GetSize() / 4));
     auto &data = m_LastGpuData;
-    m_Output.DownloadData(data.data(), m_Output.GetSize());
+    if (m_DeviceLocalOutput) {
+        m_Output.CopyTo(*m_OutputReadback, m_Output.GetSize());
+        m_OutputReadback->DownloadData(data.data(), m_OutputReadback->GetSize());
+    } else {
+        m_Output.DownloadData(data.data(), m_Output.GetSize());
+    }
     float maxPosition = 0, maxNormal = 0, maxPrevious = 0;
     std::vector<glm::vec3> referencePositions;
     if (m_SurfaceNormals)

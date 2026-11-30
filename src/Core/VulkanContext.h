@@ -63,7 +63,7 @@ class SkyboxPipeline;
 class VulkanContext
 {
 public:
-    explicit VulkanContext(Window& window, const std::string& scenePath = "", uint32_t stressCount = 0, bool verifyCulling = false, bool occlusionScene = false, bool mixedScene = false, bool verifyPrepass = false, bool halfAo=false, bool aoMotionScene=false, const std::string& animatedPath="", bool rayScene=false, bool verifyRay=false, bool roughRayScene=false, const std::string& legIkSide="");
+    explicit VulkanContext(Window& window, const std::string& scenePath = "", uint32_t stressCount = 0, bool verifyCulling = false, bool occlusionScene = false, bool mixedScene = false, bool verifyPrepass = false, bool halfAo=false, bool aoMotionScene=false, const std::string& animatedPath="", bool rayScene=false, bool verifyRay=false, bool roughRayScene=false, const std::string& legIkSide="", bool splitRayBlas=false, bool deviceLocalRayTriangles=false, bool deviceLocalSkinningOutput=false, bool deviceLocalSkinningInput=false, bool deviceLocalSkinningDelta=false);
     ~VulkanContext();
     void UpdateUniformBuffer();
     void ConfigurePrepass(int mode,float range=10.f);
@@ -95,6 +95,9 @@ public:
     VkExtent2D Extent() const;
     bool NeedsRebuild() const;
     void StartAoTiming(const std::string& path,int warmup,int samples);
+    void SetRayGatherAll(bool enabled);
+    void ConfigureFixedRayPose(bool reuseUpdates);
+    void StartRayTiming(const std::string& path, int warmup, int samples);
     bool AoTimingActive() const { return m_AoTimingActive; }
     bool HalfAo() const { return m_HalfAo; }
     void SetHalfAo(bool half) { if(m_HalfAo!=half){m_HalfAo=half;m_AoRebuild=true;} }
@@ -136,6 +139,7 @@ private:
     float m_AnimationTime=0;
     glm::mat4 m_MotionTestBase{1};
     bool m_MotionTestInitialized=false;
+    bool m_ReuseRayAfterSubmission = false;
     bool m_HalfAo=false,m_AoRebuild=false,m_AoTimingActive=false;
     Window& m_Window;
     bool m_IsGltfScene = false;

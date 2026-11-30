@@ -57,6 +57,8 @@ void Buffer::CreateBuffer(VkDeviceSize size,
         properties
     );
 
+    m_MemoryTypeIndex = allocInfo.memoryTypeIndex;
+
     if (vkAllocateMemory(device, &allocInfo, nullptr, &m_Memory) != VK_SUCCESS)
     {
         throw std::runtime_error("Failed to allocate buffer memory.");
@@ -118,4 +120,54 @@ void Buffer::DownloadData(void* data, VkDeviceSize size) const {
         throw std::runtime_error("Cannot map readback buffer");
     std::memcpy(data, mapped, static_cast<size_t>(size));
     vkUnmapMemory(m_LogicalDevice.GetHandle(), m_Memory);
+}
+
+void Buffer::CopyTo(const Buffer& destination, VkDeviceSize size) const
+{
+    if (size == 0 || size > m_Size || size > destination.m_Size || size % 4 != 0 ||
+        m_LogicalDevice.GetHandle() != destination.m_LogicalDevice.GetHandle() || this == &destination)
+        throw std::runtime_error("Invalid synchronous buffer copy range or destination");
+    const auto check = [](VkResult result) {
+        if (result != VK_SUCCESS)
+            throw std::runtime_error("Buffer copy Vulkan operation failed: " + std::to_string(result));
+    };
+    const auto device = m_LogicalDevice.GetHandle();
+    VkCommandPool pool = VK_NULL_HANDLE;
+    try {
+        VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+        poolInfo.queueFamilyIndex = m_PhysicalDevice.FindQueueFamilies().graphicsFamily.value();
+        check(vkCreateCommandPool(device, &poolInfo, nullptr, &pool));
+        VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        allocation.commandPool = pool;
+        allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocation.commandBufferCount = 1;
+        VkCommandBuffer cmd;
+        check(vkAllocateCommandBuffers(device, &allocation, &cmd));
+        VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        check(vkBeginCommandBuffer(cmd, &begin));
+        VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+        VkBufferCopy copy{0, 0, size};
+        vkCmdCopyBuffer(cmd, m_Buffer, destination.m_Buffer, 1, &copy);
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+            0, 1, &barrier, 0, nullptr, 0, nullptr);
+        check(vkEndCommandBuffer(cmd));
+        VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &cmd;
+        check(vkQueueSubmit(m_LogicalDevice.GetGraphicsQueue(), 1, &submit, VK_NULL_HANDLE));
+        check(vkQueueWaitIdle(m_LogicalDevice.GetGraphicsQueue()));
+        vkDestroyCommandPool(device, pool, nullptr);
+    } catch (...) {
+        if (pool) vkDestroyCommandPool(device, pool, nullptr);
+        throw;
+    }
 }
