@@ -1,6 +1,8 @@
 #include "ShowcaseSmoke.h"
 #include "../Core/VulkanContext.h"
 #include <stdexcept>
+#include <cmath>
+#include <iostream>
 
 void QueueShowcaseSmokeRequest(WorkbenchState& state,int frame) {
     if(frame==10 || frame==20 || frame==30)
@@ -66,4 +68,34 @@ void ExerciseVisibilitySmokeFrame(VulkanContext& context,WorkbenchState& state,i
         throw std::runtime_error("Visibility showcase reset did not restore its default configuration");
     if(!capture.empty() && (frame==1 || frame==4 || frame==7 || frame==9 || frame==11 || frame==15 || frame==17))
         context.CaptureNextFrame(capture+".visibility-frame"+std::to_string(frame)+".png");
+}
+
+void ExerciseRoughReflectionSmokeFrame(VulkanContext& context,WorkbenchState& state,int frame,const std::string& capture) {
+    if(frame<=16 && frame%4==0) ApplyRoughComparison(context,state,frame==16?0:frame/4);
+    const auto report=context.GetRoughReflectionReport();
+    if(frame<26) {
+        const auto* playback=context.Playback();
+        if(!state.roughPoseLocked || !playback || playback->playing || std::abs(playback->time-.5)>1e-6 ||
+           report.temporal || !report.enabled || report.samples!=state.reflectionSamples || report.filtered!=state.denoising)
+            throw std::runtime_error("Rough comparison pose or renderer controls diverged");
+    }
+    if(frame<=19 && frame%4==3) {
+        if(!report.timingValid || !std::isfinite(report.totalMs) || report.traceMs<=0 ||
+           report.spatialMs<=0 || report.temporalMs<=0 || report.totalMs<=0)
+            throw std::runtime_error("Rough comparison has missing GPU timing intervals");
+        std::cout << "[Rough Workbench] frame=" << frame << " samples=" << report.samples
+            << " filtered=" << report.filtered << " trace_ms=" << report.traceMs
+            << " spatial_ms=" << report.spatialMs << " temporal_ms=" << report.temporalMs
+            << " total_ms=" << report.totalMs << std::endl;
+        if(!capture.empty()) context.CaptureNextFrame(capture+".rough-case"+std::to_string(frame/4)+".png");
+    }
+    if(frame==20) { state.halfAo=true; context.SetHalfAo(true); }
+    if(frame==25 && (!context.HalfAo() || !state.roughPoseLocked))
+        throw std::runtime_error("Pinned rough comparison did not survive renderer rebuilding");
+    if(frame==26) SetRoughComparisonPose(context,state,false);
+    if(frame==27 && (state.roughPoseLocked || !context.Playback()->playing))
+        throw std::runtime_error("Rough comparison animation did not resume");
+    if(frame==30 && (state.roughPoseLocked || state.halfAo || report.temporal || !report.filtered || report.samples!=8 ||
+        !context.Playback() || !context.Playback()->playing))
+            throw std::runtime_error("Rough showcase reset failed");
 }

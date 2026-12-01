@@ -50,3 +50,12 @@ bool TechniqueEnabled(const WorkbenchState& s,ShowcaseTechnique technique) {
     }
     return false;
 }
+
+const RoughComparisonPreset& GetRoughComparison(int id) {
+    static const std::array<RoughComparisonPreset,RoughComparisonCount> presets{{
+        {"Raw / 1 spp",1,false},{"Filtered / 1 spp",1,true},
+        {"Raw / 8 spp",8,false},{"Filtered / 8 spp",8,true}
+    }};
+    if(id<0 || id>=RoughComparisonCount) throw std::out_of_range("Invalid rough comparison preset");
+    return presets[size_t(id)];
+}

@@ -27,7 +27,7 @@ struct WorkbenchState {
     bool culling = true, occlusion = true, denoising = true;
     int view = 0, shadow = 3, aoSamples = 32, reflectionSamples = 8;
     float radius = .5f, bias = .025f;
-    bool help = false, visibilityInspector = false;
+    bool help = false, visibilityInspector = false, roughPoseLocked = false;
     int inspectorGroup = 0, inspectorInstance = -1, inspectorMip = 0;
 };
 constexpr int ShowcaseCount = 3;
@@ -37,3 +37,9 @@ void RequestShowcase(WorkbenchState&,int id);
 void RequestShowcaseReset(WorkbenchState&);
 bool TechniqueEnabled(const WorkbenchState&,ShowcaseTechnique);
 void ApplyShowcaseTechnique(VulkanContext&,WorkbenchState&,ShowcaseTechnique,bool enabled);
+
+struct RoughComparisonPreset { const char* label; int samples; bool filtered; };
+constexpr int RoughComparisonCount=4;
+const RoughComparisonPreset& GetRoughComparison(int id);
+void SetRoughComparisonPose(VulkanContext&,WorkbenchState&,bool locked);
+void ApplyRoughComparison(VulkanContext&,WorkbenchState&,int preset);

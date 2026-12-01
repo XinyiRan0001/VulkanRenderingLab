@@ -1,5 +1,6 @@
 #include "Showcase.h"
 #include "../Core/VulkanContext.h"
+#include <stdexcept>
 
 void ApplyShowcaseTechnique(VulkanContext& context,WorkbenchState& s,ShowcaseTechnique technique,bool enabled) {
     // Guided comparisons always show the final result rather than an unrelated
@@ -10,6 +11,8 @@ void ApplyShowcaseTechnique(VulkanContext& context,WorkbenchState& s,ShowcaseTec
         s.reflections=true; context.SetRayReflections(true);
     }
     if(technique==ShowcaseTechnique::Occlusion) { s.culling=true; context.SetCulling(true,false); }
+    if(s.scene==1 && (technique==ShowcaseTechnique::Denoising || technique==ShowcaseTechnique::SampleBudget))
+        SetRoughComparisonPose(context,s,true);
     switch(technique) {
         case ShowcaseTechnique::MirrorStyles:
             s.styles=enabled; context.SetMirrorStyles(enabled); break;
@@ -28,4 +31,26 @@ void ApplyShowcaseTechnique(VulkanContext& context,WorkbenchState& s,ShowcaseTec
         case ShowcaseTechnique::Shadows:
             s.shadow=enabled?3:0; context.SetWorkbenchShadow(s.shadow); break;
     }
+}
+
+void SetRoughComparisonPose(VulkanContext& context,WorkbenchState& state,bool locked) {
+    if(state.scene!=1) throw std::runtime_error("Reference reflection pose requires the rough showcase");
+    if(state.roughPoseLocked==locked) return;
+    if(locked) {
+        context.SetAnimationClip(GetShowcase(state.scene).animation);
+        context.SetAnimationTime(.5f);
+        context.SetReflectionTemporal(false);
+        context.ResetWorkbenchCamera();
+    } else if(auto* playback=context.Playback()) playback->playing=true;
+    state.roughPoseLocked=locked;
+}
+void ApplyRoughComparison(VulkanContext& context,WorkbenchState& state,int id) {
+    const auto& preset=GetRoughComparison(id); // Validate before changing renderer/session state.
+    SetRoughComparisonPose(context,state,true);
+    state.reflections=true; state.denoising=preset.filtered; state.reflectionSamples=preset.samples;
+    state.view=0;
+    context.SetRayReflections(true);
+    context.SetReflectionDenoise(preset.filtered);
+    context.ConfigureReflectionSampling(preset.samples);
+    context.ConfigurePrepass(state.ao?7:0,10.f);
 }

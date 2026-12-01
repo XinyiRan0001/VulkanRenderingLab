@@ -1500,7 +1500,8 @@ void VulkanContext::SetupCameraControls()
             if(context->m_Workbench) {
                 if(action==GLFW_PRESS) {
                     if(key==GLFW_KEY_R) context->ResetWorkbenchCamera();
-                    if(key==GLFW_KEY_SPACE && context->Playback()) context->Playback()->playing=!context->Playback()->playing;
+                    if(key==GLFW_KEY_SPACE && context->Playback() && !context->m_WorkbenchState->roughPoseLocked)
+                        context->Playback()->playing=!context->Playback()->playing;
                     if(key==GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window,GLFW_TRUE);
                 }
                 return;
@@ -4461,4 +4462,18 @@ void VulkanContext::ConfigureVisibilityInspector(bool enabled,int group,int inst
         m_HiZInspector->Update(m_FrozenCamera,m_CullingEnabled,m_OcclusionEnabled,m_VerifyCulling);
     }
     m_CommandManager->SetInspectorEnabled(enabled);
+}
+
+RoughReflectionReport VulkanContext::GetRoughReflectionReport() const {
+    RoughReflectionReport report;
+    if(!m_RoughFilter || !m_Reflections) return report;
+    report.available=true; report.enabled=m_Reflections->Enabled(); report.filtered=m_Reflections->Filtered();
+    report.temporal=m_RoughFilter->TemporalEnabled(); report.samples=m_RoughFilter->Samples();
+    report.timingValid=m_Renderer->HasTiming();
+    if(report.timingValid) {
+        const auto& timing=m_Renderer->LastTiming();
+        report.traceMs=timing.reflectionTraceMs; report.spatialMs=timing.reflectionFilterMs;
+        report.temporalMs=timing.reflectionTemporalMs; report.totalMs=timing.totalGpuMs;
+    }
+    return report;
 }

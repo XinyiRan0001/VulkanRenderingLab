@@ -32,6 +32,24 @@ The inspector on the right exposes shadow mode, AO parameters, resolution, tempo
 
 Reset showcase before another presentation for a reproducible starting point. The built-in Guide and per-step limitations make the same route accessible without documentation.
 
+## Rough reflection comparisons
+
+The rough-reflection inspector has four presets: **Raw / 1 spp**, **Filtered / 1 spp**, **Raw / 8 spp**, and **Filtered / 8 spp**. Selecting a preset enables reflections, returns to final shading and pins the same Hello pose at 0.50 seconds. The first pin also resets the camera to the showcase view and disables reflection temporal accumulation. Subsequent preset changes keep the view and pose. Camera orbit/zoom and other render settings remain interactive.
+
+**Pin reference pose** provides the same stable starting point without changing sample count or output selection. While pinned, animation editing and the Space playback shortcut are disabled. **Unlock animation** resumes playback from the reference pose. AO resolution changes and window resizing preserve the pin and comparison configuration. Reset showcase clears the pin, restores eight samples with filtering selected and temporal reflections off, and restarts normal animation. Guided filtering/sample-budget steps also pin this reference pose.
+
+![Four fixed-pose reflection comparisons](images/rough-workbench-comparison.png)
+
+Use the raw/filtered pair at the same sample count to inspect noise versus spatial detail. Use 1/8 samples with the same output selection to inspect the sampling budget. The reference pose alone does not freeze all manually edited settings; keep the camera, AO and lighting consistent while comparing. Changes in quality are deliberate tradeoffs, not equivalent-image optimizations.
+
+**Raw is an output-selection control.** It samples the original reflection image in final shading. Spatial filtering and temporal/history passes remain scheduled, even with temporal accumulation disabled. Their GPU intervals should not be interpreted as zero when the raw result is selected.
+
+The rough showcase profiler displays reflection trace, spatial filtering, temporal/history processing, AS update, main rendering and latest completed whole-frame time. The header explicitly labels its exponential moving average as **EMA**. Individual phase values and Frame (latest) come from the same completed timing result. Other stages such as prepass, AO and shadows remain included in total. Live controls can change before the next completed timing result arrives; allow the display to settle. These readings include dependency waits and exclude the independent UI submission/presentation. They are not a controlled sample-count benchmark.
+
+![Rough reflection workbench](images/rough-reflection-workbench.png)
+
+The renderer exposes current rough-reflection controls separately from the latest completed timing values through `ReflectionStatistics.h`. Presentation/controller code reuses existing renderer controls and timestamp intervals, with no new GPU queries or image readbacks.
+
 ## Visibility telemetry and inspection
 
 The GPU visibility showcase now displays the real counters from the last completed culling submission:
@@ -75,6 +93,7 @@ cmake --build build --config Release -j 6
 ctest --test-dir build -C Release --output-on-failure
 .\tools\verify-workbench.ps1
 .\tools\verify-visibility-workbench.ps1
+.\tools\verify-rough-workbench.ps1
 ```
 
 The verification script enables synchronization validation and captures all nine baseline/technique pairs at a fixed pose. It exercises three actual half-resolution rebuilds and three same-scene resets, then returns to the opening scene. It checks exit status, validation logs, rebuild counts and capture completeness. The application smoke mode also checks comparison and reset state. Captures/logs go under `build/workbench-validation/`. For a standalone final capture use `--workbench-smoke-test --frames 34 --capture-frame 33 --capture build/workbench.png`.
@@ -84,3 +103,7 @@ The 2026-12-02 validation run passed all 18 CTest targets, including transaction
 Automated GPU timings and readback diagnostics should use the experiment entry points without the workbench.
 
 The visibility-specific script checks counter partitions and group totals, zero occlusion rejection with Hi-Z disabled, and submission of all tracked instances when both tests are bypassed. It also opens/closes the inspector, changes group and preview mip, exercises AO-resolution and window rebuilds, and resets the showcase. It enables synchronization validation and saves snapshots/logs under `build/visibility-workbench-validation/`. The 2026-12-02 run passed, alongside all 19 CTest targets and the legacy Hi-Z/CPU-visible-ID verification. `VisibilityStatisticsTests` covers empty/full visibility, stage partitioning and invalid/overflowing counters.
+
+The rough-specific verification script requires Python and Pillow for viewport comparisons. At 1600 x 900 it captures all four presets and repeats Raw / 1 spp before resizing. Raw/filtered pairs and 1/8-sample pairs must differ; the repeated raw reference must be exactly RGB-identical in the scene region, excluding UI. Application checks verify actual renderer controls, locked pose, nonzero trace/spatial/temporal/total intervals, preservation through AO-resolution and window rebuilds, unlock and reset behavior. Synchronization validation remains enabled. Output is saved under `build/rough-workbench-validation/`.
+
+The 2026-12-02 run passed all of these checks, all 19 CTest targets and the legacy rough-reflection Ray Query validation at 641 x 361. The preset catalog test covers all four unique raw/filtered and sample-budget combinations and invalid indices. Captured timings are live validation observations, not a statistical performance experiment.

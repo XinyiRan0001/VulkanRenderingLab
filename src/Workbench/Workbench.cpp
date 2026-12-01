@@ -197,6 +197,25 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             if (ImGui::Checkbox("Mirror-specific styles",&state.styles)) context.SetMirrorStyles(state.styles);
             ImGui::TextWrapped("Turn styles off to compare with PBR mirror shading.");
         } else {
+            Label("FIXED-POSE COMPARISONS");
+            const float buttonWidth=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
+            for(int i=0;i<RoughComparisonCount;++i) {
+                const auto& preset=GetRoughComparison(i);
+                const bool selected=state.reflections && state.denoising==preset.filtered &&
+                    state.reflectionSamples==preset.samples && state.view==0;
+                ImGui::PushID(i);
+                if(selected) ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+                if(ImGui::Button(preset.label,{buttonWidth,32})) ApplyRoughComparison(context,state,i);
+                if(selected) ImGui::PopStyleColor();
+                ImGui::PopID();
+                if(i%2==0) ImGui::SameLine();
+            }
+            if(ImGui::Button(state.roughPoseLocked?"Unlock animation":"Pin reference pose",{-1,30}))
+                SetRoughComparisonPose(context,state,!state.roughPoseLocked);
+            if(state.roughPoseLocked) ImGui::TextColored(accent,"REFERENCE: Hello / 0.50 s");
+            else ImGui::TextWrapped("Preset buttons pin the same pose for comparison.");
+            ImGui::TextWrapped("Raw selects the source image. Spatial and temporal/history passes still execute.");
+            ImGui::Separator();
             if(ImGui::Checkbox("Guided filtering",&state.denoising)) context.SetReflectionDenoise(state.denoising);
             ImGui::TextUnformatted("Reflection samples"); ImGui::SetNextItemWidth(-1);
             if (ImGui::SliderInt("##reflection-samples",&state.reflectionSamples,1,32)) context.ConfigureReflectionSampling(state.reflectionSamples);
@@ -282,6 +301,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     }
     if (auto* playback=context.Playback()) {
         if (ImGui::CollapsingHeader("Animation",ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::BeginDisabled(state.roughPoseLocked);
             if (ImGui::Button(playback->playing?"Pause":"Play")) playback->playing=!playback->playing;
             ImGui::SameLine(); if (ImGui::Button("Restart")) playback->Seek(0);
             if (!playback->clips.empty()) {
@@ -294,6 +314,8 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             }
             float time=float(playback->time); ImGui::SetNextItemWidth(-1);
             if (ImGui::SliderFloat("##time",&time,0,float(playback->Duration()),"%.2f s")) playback->Seek(time);
+            ImGui::EndDisabled();
+            if(state.roughPoseLocked) ImGui::TextWrapped("Unlock the reference pose to edit or play animation.");
         }
     }
     ImGui::End();
@@ -306,7 +328,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         m_MeanTotal=m_MeanTotal==0?timing.totalGpuMs:m_MeanTotal*.92+timing.totalGpuMs*.08;
         m_History[m_HistoryOffset]=float(timing.totalGpuMs); m_HistoryOffset=(m_HistoryOffset+1)%180;
     }
-    ImGui::TextColored(accent,"GPU FRAME"); ImGui::SameLine();
+    ImGui::TextColored(accent,"GPU FRAME (EMA)"); ImGui::SameLine();
     if (valid) ImGui::Text("%.3f ms",m_MeanTotal); else ImGui::TextUnformatted("Waiting for timestamps...");
     ImGui::SameLine(); ImGui::TextColored(muted," | %.0f FPS",io.Framerate);
     ImGui::TextColored(muted,"%s",m_GpuName);
@@ -315,6 +337,14 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     if (ImGui::BeginTable("Phases",3,ImGuiTableFlags_SizingStretchSame)) {
         const char* labels[]={"Skinning","AS update","SSAO","AO blur","Shadow","Main"};
         double values[]={timing.skinningMs,timing.accelerationUpdateMs,timing.ssaoMs,timing.blurMs,timing.shadowPassMs,timing.mainPassMs};
+        if(state.scene==1) {
+            labels[0]="Reflection trace"; values[0]=timing.reflectionTraceMs;
+            labels[1]="Spatial filter"; values[1]=timing.reflectionFilterMs;
+            labels[2]="Temporal / history"; values[2]=timing.reflectionTemporalMs;
+            labels[3]="AS update"; values[3]=timing.accelerationUpdateMs;
+            labels[4]="Main"; values[4]=timing.mainPassMs;
+            labels[5]="Frame (latest)"; values[5]=timing.totalGpuMs;
+        }
         if(state.scene==2) {
             labels[0]="Hi-Z setup"; values[0]=timing.hiZPassMs;
             labels[1]="Cull / query"; values[1]=timing.cullingPassMs;
@@ -322,7 +352,8 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         for(int i=0;i<6;++i) { ImGui::TableNextColumn(); ImGui::Text("%s  %.3f ms",labels[i],values[i]); }
         ImGui::EndTable();
     }
-    ImGui::TextColored(muted,"Drag scene to orbit / wheel to zoom. GPU intervals exclude UI and presentation.");
+    if(state.scene==1) ImGui::TextColored(muted,"Latest completed intervals; allow settings to settle. Total includes other passes. UI excluded.");
+    else ImGui::TextColored(muted,"Drag scene to orbit / wheel to zoom. GPU intervals exclude UI and presentation.");
     ImGui::End();
     if (state.help) {
         ImGui::SetNextWindowSize({520,340},ImGuiCond_FirstUseEver);

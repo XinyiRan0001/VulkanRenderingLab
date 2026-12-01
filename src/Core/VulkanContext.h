@@ -1,6 +1,7 @@
 #pragma once
 #include "PoseControls.h"
 #include "VisibilityStatistics.h"
+#include "ReflectionStatistics.h"
 
 #define GLFW_INCLUDE_VULKAN
 
@@ -109,6 +110,7 @@ public:
     VulkanContext& operator=(const VulkanContext&) = delete;
 
     VkSurfaceKHR GetSurface() const { return m_Surface; }
+    RoughReflectionReport GetRoughReflectionReport() const;
     VisibilityReport GetVisibilityReport() const;
     void ConfigureVisibilityInspector(bool enabled,int group=0,int instance=-1,int mip=0);
     void EnableWorkbench(std::shared_ptr<WorkbenchState>);
