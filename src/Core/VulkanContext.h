@@ -1,5 +1,6 @@
 #pragma once
 #include "PoseControls.h"
+#include "VisibilityStatistics.h"
 
 #define GLFW_INCLUDE_VULKAN
 
@@ -108,6 +109,8 @@ public:
     VulkanContext& operator=(const VulkanContext&) = delete;
 
     VkSurfaceKHR GetSurface() const { return m_Surface; }
+    VisibilityReport GetVisibilityReport() const;
+    void ConfigureVisibilityInspector(bool enabled,int group=0,int instance=-1,int mip=0);
     void EnableWorkbench(std::shared_ptr<WorkbenchState>);
     void ResetWorkbenchCamera();
     void SetWorkbenchShadow(int mode) { m_ShadowMode=mode; }
@@ -126,6 +129,7 @@ public:
     void SetInspection(int materialView, int lightingView, float environmentDegrees);
 
 private:
+    void UpdateWorkbenchInspectorRegion();
     std::unique_ptr<Workbench> m_Workbench;
     std::shared_ptr<WorkbenchState> m_WorkbenchState;
     std::unique_ptr<AnimationRig> m_AnimationRig;

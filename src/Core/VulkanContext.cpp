@@ -3891,6 +3891,7 @@ void VulkanContext::UpdateUniformBuffer()
         glm::ivec4(m_Reflections->Enabled()?1:0,m_Reflections->Filtered()?1:0,m_Reflections->Debug(),0));
     if (m_HiZ) m_HiZ->Update(cullingCamera);
     if (m_GpuCulling) m_GpuCulling->Update(cullingCamera,m_CullingEnabled,m_VerifyCulling,m_OcclusionEnabled);
+    UpdateWorkbenchInspectorRegion();
     if (m_HiZInspector) m_HiZInspector->Update(cullingCamera,m_CullingEnabled,m_OcclusionEnabled,m_VerifyCulling);
     if (m_FrustumDebug) m_FrustumDebug->Update(ubo,cullingCamera,m_CullingFrozen,
         m_HiZInspector?m_HiZInspector->SelectedSphere():glm::vec4(0),m_HiZInspector && m_HiZInspector->Enabled());
@@ -4405,4 +4406,59 @@ void VulkanContext::ResetWorkbenchCamera() {
     m_CameraDistance=m_DefaultCameraDistance;
     ResetMotionHistory();
     m_IsDragging=false;
+}
+
+VisibilityReport VulkanContext::GetVisibilityReport() const {
+    VisibilityReport report;
+    if(!m_GpuCulling) return report;
+    report.available=true; report.completed=m_GpuCulling->HasCompletedStatistics();
+    report.frustumEnabled=m_GpuCulling->CompletedFrustumEnabled();
+    report.occlusionEnabled=m_GpuCulling->CompletedOcclusionEnabled();
+    const auto& layout=m_GpuCulling->Layout();
+    report.drawCommands=uint32_t(layout.commands.size());
+    if(report.completed) {
+        report.counts=MakeVisibilityCounts(m_GpuCulling->TotalCount(),m_GpuCulling->FrustumCount(),
+            m_GpuCulling->VisibleCount(),m_GpuCulling->OccludedCount());
+        for(size_t i=0;i<layout.batches.size();++i) {
+            const auto& counts=m_GpuCulling->BatchStatistics()[i];
+            report.groups.push_back({layout.names[i],MakeVisibilityCounts(layout.batches[i].instances.y,
+                counts.frustum,counts.visible,counts.occluded)});
+        }
+    } else report.counts.total=m_GpuCulling->TotalCount();
+    if(m_HiZInspector) {
+        report.inspectorEnabled=m_HiZInspector->Enabled();
+        report.selectedGroup=m_HiZInspector->Group(); report.selectedInstance=m_HiZInspector->Selection();
+        report.selectedGroupSize=int(layout.batches.at(report.selectedGroup).instances.y);
+        report.previewMip=m_HiZInspector->Mip(); report.mipLevels=int(m_HiZ->Levels());
+        report.inspectorStatus=m_HiZInspector->Status();
+    }
+    return report;
+}
+void VulkanContext::UpdateWorkbenchInspectorRegion() {
+    if(!m_Workbench || !m_HiZInspector) return;
+    int width=0,height=0; glfwGetWindowSize(m_Window.GetHandle(),&width,&height);
+    if(width<=0 || height<=0) return;
+    const auto viewport=Workbench::Viewport(width,height);
+    const float sx=float(Extent().width)/width, sy=float(Extent().height)/height;
+    const float scale=std::min({1.f,(viewport.z-24)/420.f,(viewport.w-24)/408.f});
+    m_HiZInspector->SetPanelRegion({(viewport.x+12)*sx,(viewport.y+12)*sy,
+        std::max(.1f,scale)*std::min(sx,sy),0});
+}
+void VulkanContext::ConfigureVisibilityInspector(bool enabled,int group,int instance,int mip) {
+    if(!m_HiZInspector) {
+        if(enabled) throw std::runtime_error("Visibility inspector requires the GPU visibility showcase");
+        return;
+    }
+    m_Renderer->WaitForFrame();
+    m_HiZInspector->SetEnabled(enabled);
+    if(enabled) {
+        m_HiZInspector->SelectGroup(group);
+        if(instance>=0) m_HiZInspector->Select(instance);
+        m_HiZInspector->SetMip(mip);
+        UpdateWorkbenchInspectorRegion();
+        // UI actions happen after the ordinary uniform update. Populate the
+        // first query now so enabling never renders an uninitialized preview.
+        m_HiZInspector->Update(m_FrozenCamera,m_CullingEnabled,m_OcclusionEnabled,m_VerifyCulling);
+    }
+    m_CommandManager->SetInspectorEnabled(enabled);
 }

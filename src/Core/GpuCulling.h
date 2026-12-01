@@ -54,6 +54,9 @@ class GpuCulling
     }
     bool VerifiedVisible(uint32_t id) const;
     void ReadCompleted(); // caller must have waited for the render fence
+    bool HasCompletedStatistics() const { return m_HaveStatistics; }
+    bool CompletedFrustumEnabled() const { return m_CompletedFrustum; }
+    bool CompletedOcclusionEnabled() const { return m_CompletedOcclusion; }
     uint32_t VisibleCount() const
     {
         return m_VisibleCount;
@@ -93,6 +96,7 @@ class GpuCulling
     std::vector<std::vector<uint32_t>> m_Expected;
     std::vector<uint32_t> m_VerifiedIds;
     bool m_Pending = false, m_Verify = false;
+    bool m_HaveStatistics = false, m_CompletedFrustum = false, m_CompletedOcclusion = false;
     bool m_CaptureVisible = false;
     std::unique_ptr<Buffer> m_Visible, m_Indirect, m_Uniform, m_Readback, m_Stats, m_GroupBuffer;
     VkDescriptorSetLayout m_SetLayout = VK_NULL_HANDLE;

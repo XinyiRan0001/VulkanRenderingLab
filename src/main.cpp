@@ -101,7 +101,7 @@ int main(int argc, char **argv)
         }
         bool workbench = argc == 1;
         auto workbenchState = std::make_shared<WorkbenchState>();
-        bool workbenchSmoke = false;
+        bool workbenchSmoke = false, workbenchVisibilityTest = false;
         bool renderdocCapture = false;
         bool aoCycleTest = false;
         bool aoResolutionCycle = false;
@@ -164,6 +164,7 @@ int main(int argc, char **argv)
         {
             const std::string option = argv[i];
             if (option == "--workbench") workbench = true;
+            else if (option == "--workbench-visibility-test") { workbench=true; workbenchVisibilityTest=true; }
             else if (option == "--workbench-smoke-test") { workbench=true; workbenchSmoke=true; }
             else if (option == "--no-workbench") workbench = false;
             else if (option == "--ao-resolution-cycle-test")
@@ -526,16 +527,18 @@ int main(int argc, char **argv)
             hiZInspector=false; culling=true; occlusion=true;
         };
         if (workbench) {
+            if(workbenchSmoke && workbenchVisibilityTest) throw std::runtime_error("Workbench test modes cannot be combined");
             if (!rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() ||
                 verifyRay || verifyPrepass || verifyCulling || !legIkSide.empty() ||
                 aoCycleTest || temporalCycle || aoResolutionCycle || rayCycle || reflectionTemporalCycle)
                 throw std::runtime_error("Workbench uses curated showcases. Use --no-workbench for automated diagnostics and benchmarks.");
-            selectShowcase(0);
+            selectShowcase(workbenchVisibilityTest?2:0);
             bool explicitWidth=false, explicitHeight=false;
             for(int i=1;i<argc;++i) { explicitWidth|=std::string(argv[i])=="--width"; explicitHeight|=std::string(argv[i])=="--height"; }
             if(!explicitWidth) width=1600;
             if(!explicitHeight) height=900;
             if(workbenchSmoke && !frameLimit) frameLimit=32;
+            if(workbenchVisibilityTest && !frameLimit) frameLimit=24;
         }
         if (!aoTimingPath.empty())
         {
@@ -748,6 +751,7 @@ int main(int argc, char **argv)
 
             if(workbench) {
                 if(workbenchSmoke) QueueShowcaseSmokeRequest(*workbenchState,frames);
+                if(workbenchVisibilityTest && frames==18) RequestShowcaseReset(*workbenchState);
                 if(workbenchState->requestedScene>=0) {
                     const int scene=workbenchState->requestedScene;
                     context->FinishDiagnostics(); context.reset();
@@ -756,6 +760,7 @@ int main(int argc, char **argv)
                     lastFrameTime=glfwGetTime();
                 }
                 if(workbenchSmoke) ExerciseShowcaseSmokeFrame(*context,*workbenchState,frames,capturePath);
+                if(workbenchVisibilityTest) ExerciseVisibilitySmokeFrame(*context,*workbenchState,frames,capturePath);
             }
 
             if (aoResolutionCycle)

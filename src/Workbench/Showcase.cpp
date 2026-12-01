@@ -21,7 +21,7 @@ const std::array<ShowcasePreset,ShowcaseCount> Presets{{
      "Multiple geometry groups share an instance array. Compute frustum and Hi-Z visibility feed indexed indirect draws.",
      "","",false,false,true,800,0,14,{{
          {"Hi-Z occlusion","Compare occlusion enabled and disabled. The visible scene should remain stable while hidden work and timing may change.","Timing depends on camera and occluder coverage; a live toggle is not a controlled benchmark.",ShowcaseTechnique::Occlusion},
-         {"GPU-driven visibility","Compare GPU culling with the unculled draw path. Orbit the camera and watch the measured rendering cost.","Frustum and occlusion gains depend on how much of the instance set is visible.",ShowcaseTechnique::Culling},
+         {"Frustum filtering","Compare frustum testing on and off. Watch submitted instance counts as you orbit the camera; Hi-Z remains an independent setting.","GPU compaction still runs with frustum testing off. Survivor counts are not visible-pixel counts.",ShowcaseTechnique::Culling},
          {"Shadow contribution","Compare PCSS shadows with no shadows. Inspect object grounding and soft shadow boundaries.","The existing shadow-map pass may still be recorded when shadow composition is disabled.",ShowcaseTechnique::Shadows}
      }}}
 }};

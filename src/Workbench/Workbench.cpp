@@ -186,7 +186,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
 
     Panel("Inspector", {w-right,top}, {right,h-top});
     Label("RENDER SETTINGS"); ImGui::TextWrapped("%s",SceneName(state.scene)); ImGui::Separator();
-    if (ImGui::CollapsingHeader("Lighting & shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Lighting & shadows", state.scene==2?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##shadows", &state.shadow, "No shadows\0Hard shadows\0PCF shadows\0PCSS shadows\0"))
             context.SetWorkbenchShadow(state.shadow);
@@ -203,10 +203,68 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         }
     }
     if (state.scene==2 && ImGui::CollapsingHeader("GPU visibility",ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (ImGui::Checkbox("GPU culling",&state.culling)) context.SetCulling(state.culling,false);
+        if (ImGui::Checkbox("Frustum testing",&state.culling)) context.SetCulling(state.culling,false);
         if (ImGui::Checkbox("Hi-Z occlusion",&state.occlusion)) context.SetOcclusion(state.occlusion);
+        ImGui::TextWrapped("Switches bypass rejection tests; GPU compaction and depth setup still run.");
+        auto visibility=context.GetVisibilityReport();
+        ImGui::Spacing(); Label("LAST COMPLETED GPU COUNTS");
+        ImGui::Text("Tracked instances: %u",visibility.counts.total);
+        if(visibility.completed) {
+            ImGui::TextColored(accent,"Submitted: %u",visibility.counts.submitted);
+            ImGui::Text("Frustum rejected: %u",visibility.counts.frustumRejected);
+            ImGui::Text("Hi-Z rejected: %u",visibility.counts.occluded);
+            ImGui::Text("Total rejected: %u",visibility.counts.Rejected());
+            ImGui::Text("Indirect commands: %u",visibility.drawCommands);
+            ImGui::TextWrapped("Completed settings: frustum %s / Hi-Z %s",
+                visibility.frustumEnabled?"on":"off",visibility.occlusionEnabled?"on":"off");
+            const float ratio=visibility.counts.total?float(visibility.counts.submitted)/visibility.counts.total:0.f;
+            ImGui::ProgressBar(ratio,{-1,16},"GPU survivors / tracked");
+            if(ImGui::TreeNode("Per-group counts")) {
+                for(const auto& group:visibility.groups) {
+                    ImGui::TextWrapped("%s",group.name.c_str());
+                    ImGui::Text("%u / %u submitted",group.counts.submitted,group.counts.total);
+                    ImGui::Text("Frustum %u / Hi-Z %u rejected",group.counts.frustumRejected,group.counts.occluded);
+                }
+                ImGui::TreePop();
+            }
+        } else ImGui::TextWrapped("Waiting for the first completed GPU result...");
+        ImGui::TextWrapped("Counts cover instanced groups, excluding static scene geometry. Submitted does not mean pixel-visible.");
+        ImGui::Separator();
+        if(ImGui::Checkbox("Hi-Z inspector",&state.visibilityInspector)) {
+            context.ConfigureVisibilityInspector(state.visibilityInspector,state.inspectorGroup,
+                state.inspectorInstance,state.inspectorMip);
+            visibility=context.GetVisibilityReport();
+            state.inspectorInstance=visibility.selectedInstance;
+        }
+        if(state.visibilityInspector) {
+            bool changed=false;
+            ImGui::SetNextItemWidth(-1);
+            const char* name=visibility.groups.empty()?"Geometry group":visibility.groups.at(state.inspectorGroup).name.c_str();
+            if(ImGui::BeginCombo("##visibility-group",name)) {
+                for(size_t i=0;i<visibility.groups.size();++i) {
+                    if(ImGui::Selectable(visibility.groups[i].name.c_str(),state.inspectorGroup==int(i))) {
+                        state.inspectorGroup=int(i); state.inspectorInstance=-1; changed=true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            if(!changed) {
+                ImGui::TextUnformatted("Instance within group"); ImGui::SetNextItemWidth(-1);
+                changed=ImGui::SliderInt("##visibility-instance",&state.inspectorInstance,0,
+                    std::max(0,visibility.selectedGroupSize-1))||changed;
+            }
+            ImGui::TextUnformatted("Preview mip (-1 = raw depth)"); ImGui::SetNextItemWidth(-1);
+            changed=ImGui::SliderInt("##visibility-mip",&state.inspectorMip,-1,
+                std::max(0,visibility.mipLevels-1))||changed;
+            if(changed) {
+                context.ConfigureVisibilityInspector(true,state.inspectorGroup,state.inspectorInstance,state.inspectorMip);
+                visibility=context.GetVisibilityReport(); state.inspectorInstance=visibility.selectedInstance;
+            }
+            ImGui::TextWrapped("Last completed query: %s",visibility.inspectorStatus.c_str());
+            ImGui::TextWrapped("Cyan: projected bound. Colored region: cells used by the Hi-Z query. Purple: depth padding.");
+        }
     }
-    if (ImGui::CollapsingHeader("Ambient occlusion",ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Ambient occlusion",state.scene==2?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::Checkbox("SSAO composition",&state.ao)) { state.view=0; context.ConfigurePrepass(state.ao?7:0,10.f); }
         if (ImGui::Checkbox("Temporal accumulation",&state.temporalAo)) context.SetTemporalAo(state.temporalAo);
         if (ImGui::Checkbox("Half resolution",&state.halfAo)) context.SetHalfAo(state.halfAo);
@@ -256,7 +314,11 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         std::max(4.f,float(m_MeanTotal)*1.8f),{-1,35});
     if (ImGui::BeginTable("Phases",3,ImGuiTableFlags_SizingStretchSame)) {
         const char* labels[]={"Skinning","AS update","SSAO","AO blur","Shadow","Main"};
-        const double values[]={timing.skinningMs,timing.accelerationUpdateMs,timing.ssaoMs,timing.blurMs,timing.shadowPassMs,timing.mainPassMs};
+        double values[]={timing.skinningMs,timing.accelerationUpdateMs,timing.ssaoMs,timing.blurMs,timing.shadowPassMs,timing.mainPassMs};
+        if(state.scene==2) {
+            labels[0]="Hi-Z setup"; values[0]=timing.hiZPassMs;
+            labels[1]="Cull / query"; values[1]=timing.cullingPassMs;
+        }
         for(int i=0;i<6;++i) { ImGui::TableNextColumn(); ImGui::Text("%s  %.3f ms",labels[i],values[i]); }
         ImGui::EndTable();
     }

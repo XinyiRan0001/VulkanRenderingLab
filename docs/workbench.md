@@ -16,7 +16,7 @@ On Windows, double-click `Launch Workbench.cmd` to start with the correct asset/
 
 - **Animated mirrors** is the opening scene: a GPU-skinned glTF character, PBR objects, two stylized mirrors and HDR lighting. Toggle mirror styles or reflections to see their contribution. Pause or scrub animation to inspect a pose.
 - **Rough reflections** demonstrates BRDF-weighted ray sampling and guided filtering. Change reflection sample count to inspect the noise/cost tradeoff.
-- **GPU visibility** demonstrates multiple geometry groups, compute frustum/Hi-Z visibility and indexed indirect draws. Compare GPU culling and occlusion settings.
+- **GPU visibility** demonstrates multiple geometry groups, compute frustum/Hi-Z visibility and indexed indirect draws. Compare frustum testing and Hi-Z occlusion settings, inspect completed GPU counts, and open the embedded Hi-Z inspector.
 
 The left panel explains the selected showcase and offers a three-step guided comparison. Each step states what to inspect and a limitation. Use the arrows to move between steps, then Show baseline / Show technique to compare. Moving to another step restores the previous step to its technique-enabled state. Comparisons leave diagnostic views and enable required prerequisites, such as reflections for mirror styles and GPU culling for Hi-Z. Other manual settings remain available in the inspector.
 
@@ -28,9 +28,28 @@ The inspector on the right exposes shadow mode, AO parameters, resolution, tempo
 
 1. **Animated mirrors:** pause the character, compare mirror styles, then toggle ray-query reflections and AO. Explain how one GPU deformation output feeds raster and acceleration structures, and distinguish stylized shading from physical transport.
 2. **Rough reflections:** compare guided filtering, then one versus eight reflection samples. Explain the noise/detail/cost tradeoff rather than presenting lower quality as a free optimization.
-3. **GPU visibility:** compare Hi-Z and GPU culling at a fixed view. Visible output should remain stable. Orbit to vary coverage, and finish with the shadow comparison. Use the profiler to discuss workload dependence, not to claim a benchmark from a live toggle.
+3. **GPU visibility:** compare Hi-Z and frustum testing at a fixed view. Visible output should remain stable. Orbit to vary coverage, and finish with the shadow comparison. Use the profiler to discuss workload dependence, not to claim a benchmark from a live toggle.
 
 Reset showcase before another presentation for a reproducible starting point. The built-in Guide and per-step limitations make the same route accessible without documentation.
+
+## Visibility telemetry and inspection
+
+The GPU visibility showcase now displays the real counters from the last completed culling submission:
+
+- **Tracked instances:** disjoint instanced groups only. Static floor/wall/other scene geometry is excluded.
+- **Submitted:** instances surviving the GPU tests and placed into indirect draws. This does not mean that each instance contributes visible pixels.
+- **Frustum rejected / Hi-Z rejected:** the two rejection stages, with their sum shown as total rejected. Submitted plus both rejection counts equals tracked instances.
+- **Per-group counts:** submitted/capacity and rejection counts for each prototype group. Indirect command count describes the instanced material command array, not all rendering passes.
+
+The completed-frame settings label records which tests actually produced those counters. It can briefly lag controls while a new result completes. Counters reuse the existing small indirect-command/statistics readback. They do not add a full visible-ID or depth-pyramid readback.
+
+The **Frustum testing** switch controls plane rejection. **Hi-Z occlusion** is independent. Both tests can be bypassed while GPU compaction, indirect command generation and Hi-Z depth setup still run. The old generic GPU-culling label has been replaced to make this distinction explicit. The profiler shows Hi-Z setup and cull/query intervals in this showcase.
+
+Enable **Hi-Z inspector** to place the existing query preview inside the scene viewport. Choose a prototype group, an instance within that group, and a preview mip; -1 displays raw occluder depth. Cyan outlines show the projected bound, the result color identifies query coverage/state, and purple marks padded far-depth regions. The panel's query mip can differ from the preview mip. Last-completed-query text identifies the selected group/object and result. Opening the inspector enables its existing small query readback and adds diagnostic GPU work. It is not a performance benchmark.
+
+![Visibility counts and viewport Hi-Z inspection](images/gpu-visibility-workbench.png)
+
+Inspector selection and preview state survive AO resolution changes and window resizing. Reset showcase restores default tests and closes the inspector. The legacy command-line Hi-Z inspector retains its original placement and shortcut labels; workbench users operate the UI controls.
 
 ## Performance panel
 
@@ -55,6 +74,7 @@ The UI follows the existing one-frame-in-flight fence. Resource changes wait for
 cmake --build build --config Release -j 6
 ctest --test-dir build -C Release --output-on-failure
 .\tools\verify-workbench.ps1
+.\tools\verify-visibility-workbench.ps1
 ```
 
 The verification script enables synchronization validation and captures all nine baseline/technique pairs at a fixed pose. It exercises three actual half-resolution rebuilds and three same-scene resets, then returns to the opening scene. It checks exit status, validation logs, rebuild counts and capture completeness. The application smoke mode also checks comparison and reset state. Captures/logs go under `build/workbench-validation/`. For a standalone final capture use `--workbench-smoke-test --frames 34 --capture-frame 33 --capture build/workbench.png`.
@@ -62,3 +82,5 @@ The verification script enables synchronization validation and captures all nine
 The 2026-12-02 validation run passed all 18 CTest targets, including transactional preset selection/reset tests. The seven shading/quality comparisons changed the scene viewport as expected. Both GPU visibility comparisons were exactly RGB-identical in the fixed view (viewport only, excluding UI). These are correctness observations, not performance claims. All nine pairs and the three resolution rebuilds/resets completed without Vulkan validation errors.
 
 Automated GPU timings and readback diagnostics should use the experiment entry points without the workbench.
+
+The visibility-specific script checks counter partitions and group totals, zero occlusion rejection with Hi-Z disabled, and submission of all tracked instances when both tests are bypassed. It also opens/closes the inspector, changes group and preview mip, exercises AO-resolution and window rebuilds, and resets the showcase. It enables synchronization validation and saves snapshots/logs under `build/visibility-workbench-validation/`. The 2026-12-02 run passed, alongside all 19 CTest targets and the legacy Hi-Z/CPU-visible-ID verification. `VisibilityStatisticsTests` covers empty/full visibility, stage partitioning and invalid/overflowing counters.

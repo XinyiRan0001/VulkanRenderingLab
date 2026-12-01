@@ -1,7 +1,7 @@
 #version 450
 layout(binding=0) uniform sampler2D pyramid;
 layout(binding=1) uniform sampler2D rawDepth;
-layout(std140,binding=2) uniform Settings { ivec4 region; ivec4 query; vec4 depths; ivec4 view; vec4 pixels; ivec4 selection; ivec4 counts; } s;
+layout(std140,binding=2) uniform Settings { ivec4 region; ivec4 query; vec4 depths; ivec4 view; vec4 pixels; ivec4 selection; ivec4 counts; vec4 presentation; } s;
 layout(std430,binding=3) readonly buffer Result { vec4 result; };
 struct GroupStats { uint frustumCount; uint occludedCount; uint nearBypassCount; uint reserved; };
 layout(std430,binding=4) readonly buffer GroupStatistics { GroupStats stats[]; };
@@ -115,7 +115,9 @@ bool decimalDepth(vec2 p,vec2 origin,float value) {
 }
 void main() {
     vec2 origin=vec2(s.view.z-440,18),size=vec2(420,408);
-    vec2 canvas=gl_FragCoord.xy-origin;
+    float panelScale=s.presentation.z>0?s.presentation.z:1.0;
+    if(s.presentation.z>0) origin=s.presentation.xy;
+    vec2 canvas=(gl_FragCoord.xy-origin)/panelScale;
     if(any(lessThan(canvas,vec2(0))) || any(greaterThanEqual(canvas,size))) discard;
     vec3 state=result.w==3.0 ? vec3(1,.18,.1) : (result.w==0.0 ? vec3(1,.65,.1) : (result.w==1.0 ? vec3(.6,.6,.6):vec3(.2,1,.35)));
     vec3 textColor=vec3(.92);
@@ -127,7 +129,7 @@ void main() {
     text=text || label(canvas,vec2(10,302),4) || (s.query.y!=0?decimalDepth(canvas,vec2(50,302),result.x):label(canvas,vec2(50,302),15));
     text=text || label(canvas,vec2(138,302),5) || (s.query.y!=0?decimalDepth(canvas,vec2(170,302),result.y):label(canvas,vec2(170,302),15));
     text=text || label(canvas,vec2(10,318),6) || label(canvas,vec2(138,318),s.query.w!=0?7:8);
-    text=text || label(canvas,vec2(10,366),13) || label(canvas,vec2(10,382),14);
+    text=text || label(canvas,vec2(10,366),13) || (s.presentation.z<=0 && label(canvas,vec2(10,382),14));
     uint visible=stats[s.selection.w].frustumCount-stats[s.selection.w].occludedCount;
     text=text || label(canvas,vec2(10,350),11) || number(canvas,vec2(74,350),visible,6) || letter(canvas,vec2(130,350),47) || number(canvas,vec2(146,350),uint(s.counts.x),6);
     int decision=int(result.w);

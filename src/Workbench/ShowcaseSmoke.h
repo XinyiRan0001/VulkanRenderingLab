@@ -5,3 +5,4 @@
 // Automated presentation checks are isolated from normal scene selection/UI.
 void QueueShowcaseSmokeRequest(WorkbenchState&,int frame);
 void ExerciseShowcaseSmokeFrame(VulkanContext&,WorkbenchState&,int frame,const std::string& capturePrefix);
+void ExerciseVisibilitySmokeFrame(VulkanContext&,WorkbenchState&,int frame,const std::string& capturePrefix);

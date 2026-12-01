@@ -297,6 +297,9 @@ void GpuCulling::ReadCompleted()
                           << '/' << batch.instances.y << std::endl;
         }
     }
+    m_HaveStatistics=true;
+    m_CompletedFrustum=m_LastUniform.settings.w!=0;
+    m_CompletedOcclusion=m_LastUniform.hiZ.w!=0;
     if (m_Verify)
     {
         std::sort(m_VerifiedIds.begin(), m_VerifiedIds.end());

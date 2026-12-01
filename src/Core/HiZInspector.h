@@ -19,6 +19,7 @@ class HiZInspector
     {
         return m_Enabled;
     }
+    void SetPanelRegion(glm::vec4 region) { m_Current.presentation=region; } // pixel origin, uniform scale, reserved
     int Group() const { return m_Group; }
     int Selection() const { return m_Selection; }
     int Mip() const { return m_Mip; }
@@ -49,8 +50,9 @@ class HiZInspector
         glm::vec4 pixels{};     // expanded pixel rectangle, inclusive
         glm::ivec4 selection{}; // offset within group, actual instance ID, bypass reason, group
         glm::ivec4 counts{};    // selected-group capacity, group count
+        glm::vec4 presentation{}; // optional workbench panel pixel origin + scale
     };
-    static_assert(sizeof(Settings) == 112, "Inspector std140 mismatch");
+    static_assert(sizeof(Settings) == 128, "Inspector std140 mismatch");
     const LogicalDevice &m_Device;
     HiZ &m_HiZ;
     GpuCulling &m_Culling;

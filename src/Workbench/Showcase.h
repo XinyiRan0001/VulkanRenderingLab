@@ -27,7 +27,8 @@ struct WorkbenchState {
     bool culling = true, occlusion = true, denoising = true;
     int view = 0, shadow = 3, aoSamples = 32, reflectionSamples = 8;
     float radius = .5f, bias = .025f;
-    bool help = false;
+    bool help = false, visibilityInspector = false;
+    int inspectorGroup = 0, inspectorInstance = -1, inspectorMip = 0;
 };
 constexpr int ShowcaseCount = 3;
 const ShowcasePreset& GetShowcase(int id);
