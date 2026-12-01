@@ -1,0 +1,2 @@
+4c6d76bb6c4d3c7052ec6494ed6a7a32abd9a5f49b5a0452f395f9e1b521d5e4 build/ssao-early-validation/before.spv
+499ae9babb5512b89be7fbd2f90108338880ec7f2cf1eb3e1f02080ef61a377a build/ssao-early-validation/after.spv

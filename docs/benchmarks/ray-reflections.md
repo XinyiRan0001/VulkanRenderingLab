@@ -386,3 +386,11 @@ AO blur now loads a 12 x 12 halo footprint per 8 x 8 output group into 4608 byte
 Three interleaved pairs of 1000 measured frames/version reduce mean blur from 0.4020 to 0.3037 ms (24.4%) and mean GPU total from 2.1337 to 2.0545 ms (3.7%). Pooled P95 is essentially unchanged (2.2779 versus 2.2792 ms), and the third pair shows substantial variation. Earlier sequential exploratory captures are retained separately in the [report and 12000-frame dataset](data/ao-blur-tile/README.md).
 
 Twenty-three of 24 animated image pairs are exactly RGB-identical. One half-resolution frame has one pixel differ by one 8-bit level. Optimized full/half CPU-reference samples have maximum blur error 1.79e-7. Full/half, depth-weight mode and temporal-enabled validation runs pass synchronization checks, shader compilation succeeds, and all 17 Release CTest targets pass.
+
+## SSAO zero-contribution rejection, 2026-12-01
+
+SSAO now rejects samples that cannot pass the existing surface-depth occlusion test before computing tangent-plane rejection and distance attenuation. Sampling locations, counts and contributing-sample order remain unchanged. ScenePrepass verification also gains a sparse independent CPU reference for raw SSAO, including submitted sampling phases and half-resolution guides, with explicit projection-boundary skips.
+
+Three paired runs per version reduce mean SSAO from 0.5888 to 0.5775 ms (1.9%). Whole-frame mean changes from 1.9882 to 1.9809 ms (0.37%), with the first optimized total slower; P95 increases from 2.0170 to 2.0444 ms. This is a small phase improvement, without evidence of a stable whole-frame or tail-latency gain. [The 6000-frame report](data/ssao-early-reject/README.md) includes all results and limitations.
+
+All 36 animated image pairs are exactly RGB-identical across fixed/varying sampling, full/half AO, 1/64 sample limits and temporal AO enabled. Raw SSAO CPU reference runs pass with maximum observed error approximately 1.2e-7 for full resolution and zero for half resolution. Synchronization validation, Release build and all 17 CTest targets pass.

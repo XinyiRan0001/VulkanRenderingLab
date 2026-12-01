@@ -908,6 +908,63 @@ void ScenePrepass::ReadCompleted()
             blurMax = std::max(blurMax, blur);
             blurSum += blur;
         }
+        // Independent raw-SSAO reference using captured depth/normals and the
+        // submitted kernel/phase. Skip projection-boundary cases where tiny
+        // CPU/GPU rounding differences can select a different depth texel.
+        size_t aoChecks = 0, aoBoundarySkips = 0;
+        float aoError = 0;
+        constexpr float angles[] = {.07f,.67f,.27f,.87f,.47f,.17f,.97f,.57f,
+                                    .77f,.37f,.12f,.72f,.32f,.92f,.52f,.22f};
+        for (int y = 0; y < int(m_AoExtent.height); y += 53)
+            for (int x = 0; x < int(m_AoExtent.width); x += 67)
+            {
+                const size_t i = size_t(y) * m_AoExtent.width + x, guide = guideAt(i);
+                const auto normal = normalAt(guide);
+                if (normal.w <= 0 || value(depthOffset, guide) >= 1)
+                    continue;
+                const int px = int(guide % m_Extent.width), py = int(guide / m_Extent.width);
+                const auto position = positionAt(guide), n = glm::normalize(glm::vec3(normal));
+                float angle = angles[(py % 4) * 4 + px % 4] * 6.2831853f;
+                if (m_Last.sampling.y)
+                    angle += glm::fract(float(m_Last.sampling.x) * .61803398875f) * 6.2831853f;
+                const glm::vec3 axis = std::abs(n.z) < .999f ? glm::vec3(0,0,1) : glm::vec3(0,1,0);
+                const auto t = glm::normalize(glm::cross(axis, n)), b = glm::cross(n, t);
+                const auto tangent = t * std::cos(angle) + b * std::sin(angle);
+                const glm::mat3 basis(tangent, glm::cross(n, tangent), n);
+                float blocked = 0;
+                bool boundary = false;
+                for (int sample = 0; sample < m_Last.settings.w; ++sample)
+                {
+                    const int index = m_Last.sampling.y ? (sample + m_Last.sampling.x * 17) % 64 : sample;
+                    const auto q = position + basis * glm::vec3(m_Last.kernel[index]) * m_Last.parameters.y;
+                    const auto clip = m_Last.projection * glm::vec4(q, 1);
+                    if (clip.w <= 0) continue;
+                    const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+                    const glm::vec2 uv = glm::vec2(ndc) * .5f + .5f;
+                    if (ndc.z < 0 || ndc.z >= 1 || uv.x < 0 || uv.y < 0 || uv.x >= 1 || uv.y >= 1)
+                        continue;
+                    const glm::vec2 coord = uv * glm::vec2(m_Extent.width, m_Extent.height);
+                    const auto fraction = glm::fract(coord);
+                    if (fraction.x < .002f || fraction.x > .998f || fraction.y < .002f || fraction.y > .998f)
+                    { boundary = true; break; }
+                    const glm::ivec2 other(coord);
+                    const size_t j = size_t(other.y) * m_Extent.width + other.x;
+                    if (value(depthOffset, j) >= 1) continue;
+                    const auto surface = positionAt(j), delta = surface - position;
+                    if (glm::dot(delta, n) <= m_Last.parameters.z) continue;
+                    const float weight = 1 - glm::smoothstep(0.f, m_Last.parameters.y, glm::length(delta));
+                    blocked += (surface.z >= q.z + m_Last.parameters.z ? 1.f : 0.f) * weight;
+                }
+                if (boundary) { ++aoBoundarySkips; continue; }
+                const float expected = glm::clamp(1 - blocked / float(m_Last.settings.w), 0.f, 1.f);
+                const float error = std::abs(expected - value(rawOffset, i));
+                if (!std::isfinite(error) || error > .001f)
+                    throw std::runtime_error("GPU raw SSAO disagrees with CPU reference");
+                aoError = std::max(aoError, error);
+                ++aoChecks;
+            }
+        std::cout << "[SSAO Reference] " << aoChecks << " pixels max error " << aoError
+                  << " projection-boundary skips " << aoBoundarySkips << std::endl;
         float blurError = 0, resolveError = 0;
         size_t blurChecks = 0, resolveChecks = 0, fallbacks = 0;
         const double sigma = std::max(.002f, m_Last.parameters.y * .1f);

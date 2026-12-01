@@ -1,0 +1,245 @@
+Window surface created successfully.
+Available Vulkan GPUs:
+  - Intel(R) UHD Graphics | Type: Integrated GPU | Vulkan API: 1.3.289 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 216
+  - Microsoft Direct3D12 (Intel(R) UHD Graphics) | Type: Integrated GPU | Vulkan API: 1.2.359 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 216
+  - NVIDIA GeForce RTX 4050 Laptop GPU | Type: Discrete GPU | Vulkan API: 1.4.341 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 1232
+  - Microsoft Direct3D12 (NVIDIA GeForce RTX 4050 Laptop GPU) | Type: Discrete GPU | Vulkan API: 1.2.359 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 1216
+  - Microsoft Direct3D12 (Microsoft Basic Render Driver) | Type: CPU | Vulkan API: 1.2.359 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 216
+Selected GPU: NVIDIA GeForce RTX 4050 Laptop GPU
+[Ray Query Capability] VK_KHR_acceleration_structure YES
+[Ray Query Capability] VK_KHR_ray_query YES
+[Ray Query Capability] VK_KHR_deferred_host_operations YES
+[Ray Query Capability] bufferDeviceAddress=1 accelerationStructure=1 rayQuery=1 requested=1
+Graphics Queue Family: 0
+Present Queue Family: 0
+LogicalDevice created successfully.
+Swapchain created successfully.
+Swapchain image count: 3
+RenderPass created successfully.
+[Shadow] Creating shadow depth image...
+[Shadow] Shadow depth image created successfully.
+[Shadow] Creating shadow render pass...
+ShadowRenderPass created successfully.
+[Shadow] Shadow render pass ready.
+[Shadow] Creating shadow framebuffer...
+ShadowFramebuffer created successfully.
+[Shadow] Shadow framebuffer ready.
+[Shadow] Creating shadow pipeline...
+[Shadow] Shadow sampler created successfully.
+Framebuffers created successfully.
+[Descriptor] Shared descriptor set layout created.
+[Pipeline] Loading vertex shader...
+[Pipeline] Loading fragment shader...
+[Pipeline] Creating vertex shader module...
+[Pipeline] Creating fragment shader module...
+[Pipeline] Shader modules created.
+[Pipeline] Creating pipeline layout...
+[Pipeline] Pipeline layout created.
+[Pipeline] Creating graphics pipeline...
+GraphicsPipeline created successfully.
+ShadowPipeline created successfully.
+[SkyboxPipeline] Loading vertex shader...
+[SkyboxPipeline] Loading fragment shader...
+[Pipeline] Skybox pipeline created successfully.
+[Shadow] Shadow pipeline ready.
+[Skinning Import] Reversed triangle winding to match authored normals: frontHair (320 triangles)
+[Scene] Combined vertices: 13798
+[Scene] Combined indices: 60357
+[Scene] Combined submeshes: 25
+[Scene] Combined materials: 12
+[HDR] Loaded assets/textures/hdr/small_harbor_01_4k.hdr
+Width: 4096
+Height: 2048
+Source channels: 3
+Loaded channels: 3
+Texture sampler created successfully.
+HDR TextureImage uploaded successfully.
+Created 6 cubemap face/mip image views.
+Empty TextureImage created: 512x512, layers: 6, mip levels: 1
+[IBL] About to create irradiance cubemap.
+Created 6 cubemap face/mip image views.
+Empty TextureImage created: 128x128, layers: 6, mip levels: 1
+[IBL] Irradiance cubemap created.
+[IBL] About to create prefiltered cubemap.
+Created 48 cubemap face/mip image views.
+Empty TextureImage created: 128x128, layers: 6, mip levels: 8
+[IBL] Prefiltered environment cubemap created.
+[IBL] Prefiltered cubemap size: 128 x 128
+[IBL] Prefiltered mip levels: 8
+[IBL] About to create BRDF LUT texture.
+Empty TextureImage created: 512x512, layers: 1, mip levels: 1
+[IBL] BRDF LUT texture created.
+[IBL] BRDF LUT size: 512 x 512
+[IBL] Creating BRDF LUT render pass...
+[IBL] BRDF LUT render pass created.
+[IBL] Creating BRDF LUT framebuffer...
+[IBL] BRDF LUT framebuffer created.
+[IBL] Creating BRDF LUT pipeline...
+[IBL] BRDF LUT pipeline created.
+[IBL] BRDF LUT pipeline ready.
+[IBL] Creating environment render pass...
+[IBL] Environment render pass created.
+[IBL] Creating irradiance render pass...
+[IBL] Irradiance render pass created.
+[IBL] Irradiance render pass ready.
+[IBL] Creating irradiance framebuffers...
+[IBL] Created 6 Irradiance framebuffers.
+[IBL] Irradiance framebuffers ready.
+[IBL] Creating irradiance pipeline...
+[IBL] Irradiance pipeline created.
+[IBL] Irradiance pipeline ready.
+[IBL] Creating irradiance descriptor set...
+[IBL] Irradiance descriptor set created.
+[IBL] Irradiance descriptor set ready.
+[IBL] Creating prefilter framebuffers...
+[IBL] Created 48 prefilter framebuffers.
+[IBL] Prefilter framebuffers ready.
+[IBL] Creating prefilter pipeline...
+[IBL] Prefilter pipeline created.
+[IBL] Prefilter pipeline ready.
+[IBL] Creating prefilter descriptor set...
+[IBL] Prefilter descriptor set created.
+[IBL] Prefilter descriptor set ready.
+[IBL] Creating environment framebuffers...
+[IBL] Created 6 environment framebuffers.
+[IBL] Creating HDR-to-cubemap pipeline...
+[IBL] HDR-to-cubemap pipeline created.
+[IBL] Creating HDR-to-cubemap descriptor set...
+[IBL] HDR-to-cubemap descriptor set created.
+[IBL] Testing environment cubemap render pass clear...
+[IBL] Environment cubemap render pass clear completed.
+[IBL] Generating irradiance cubemap...
+[IBL] Irradiance cubemap face 0 generated.
+[IBL] Irradiance cubemap face 1 generated.
+[IBL] Irradiance cubemap face 2 generated.
+[IBL] Irradiance cubemap face 3 generated.
+[IBL] Irradiance cubemap face 4 generated.
+[IBL] Irradiance cubemap face 5 generated.
+[IBL] Irradiance cubemap generated successfully. Resolution: 128 x 128, Faces: 6.
+[IBL] Irradiance generation command resources released.
+[IBL] Generating prefiltered environment cubemap...
+[IBL] Prefilter mip 0 generated. Size: 128 x 128, roughness: 0
+[IBL] Prefilter mip 1 generated. Size: 64 x 64, roughness: 0.142857
+[IBL] Prefilter mip 2 generated. Size: 32 x 32, roughness: 0.285714
+[IBL] Prefilter mip 3 generated. Size: 16 x 16, roughness: 0.428571
+[IBL] Prefilter mip 4 generated. Size: 8 x 8, roughness: 0.571429
+[IBL] Prefilter mip 5 generated. Size: 4 x 4, roughness: 0.714286
+[IBL] Prefilter mip 6 generated. Size: 2 x 2, roughness: 0.857143
+[IBL] Prefilter mip 7 generated. Size: 1 x 1, roughness: 1
+[IBL] Prefiltered environment cubemap generated successfully.
+[IBL] Generating BRDF integration LUT...
+[IBL] BRDF integration LUT generated successfully.
+Loaded texture: assets/models/mary/MC003_Kozakura_Mari.png
+  Width:    2048
+  Height:   1024
+  Channels: 4
+  Bytes:    8388608
+Texture sampler created successfully.
+TextureImage uploaded successfully.
+[Context] Creating vertex buffer...
+[Skinning Output Memory] policy=device type=1 heap=0 flags=1 bytes=1048648
+[Skinning Input Memory] policy=device type=1 heap=0 flags=1 bytes=1324608
+[Skinning Delta Memory] policy=device type=1 heap=0 flags=1 bytes=3690208
+[Ray Triangle Memory] policy=device type=1 heap=0 flags=1 bytes=3219040
+TextureImage uploaded successfully.
+[Ray Query Build] updatable triangles=20119 dynamicTriangles=10895 BLAS=1 TLAS=1 instances=1 scratch_alignment=128
+[Ray Query Verify] rays=128 hits=96 misses=32 max_distance_error=4.76837e-07 material=OK
+[Context] Vertex buffer uploaded.
+[Context] Creating index buffer...
+[Context] Index buffer uploaded.
+[Context] Creating uniform buffer...
+[Context] Uniform buffer uploaded.
+[Context] Creating descriptor manager...
+TextureImage uploaded successfully.
+[Scene Prepass] 641x361 AO 641x361 normal bytes 8 | one frame in flight
+[Descriptor] Creating descriptor pool...
+[Descriptor] Descriptor pool created.
+[Descriptor] Allocating descriptor set...
+[Descriptor] Descriptor set allocated.
+[Descriptor] Updating descriptor set...
+[Descriptor] UpdateDescriptorSet entered.
+[Descriptor] Reading uniform buffer...
+[Descriptor] Uniform buffer ready.
+[Descriptor] Reading diffuse texture...
+[Descriptor] Reading shadow map...
+[Descriptor] Reading HDR texture...
+[Descriptor] Generating environment cubemap...
+[Descriptor] Reading prefiltered cubemap...
+[Descriptor] Reading BRDF LUT...
+[Descriptor] BRDF LUT image view acquired.
+[Descriptor] BRDF LUT sampler acquired.
+[Descriptor] Descriptor set updated.
+DescriptorManager created successfully.
+[Context] Descriptor manager ready.
+[Context] Creating command manager...
+[GPU Profiler] Timestamp query pool created successfully.
+[GPU Profiler] Timestamp period: 1 ns
+Command buffers recorded successfully.
+CommandManager created successfully.
+[Context] Command manager ready.
+[Context] Creating renderer...
+Renderer created successfully.
+[Context] Renderer ready.
+VulkanContext created successfully.
+[Ray Reflections] ON view=0 | F11 toggles reflections, F10 changes view
+[SSAO] radius 0.5 bias 0.025 samples 32 blur plane
+Command buffers recorded successfully.
+[Scene Prepass] SSAO COMPOSITE | depth display range 10
+Command buffers recorded successfully.
+[Skinning] dual quaternion (nonrigid matrix fallback)
+[Skinning Normals] deformed surface
+Command buffers recorded successfully.
+Command buffers recorded successfully.
+[Skinning Verify] vertices=13798 position=3.8743e-07 normal=8.30889e-05 previous=3.8743e-07
+[Ray Skinning Verify] triangles=20119 raster_position_error=0 normals=OK refit=BLAS+TLAS
+[Ray Query Verify] rays=128 hits=96 misses=32 max_distance_error=7.7486e-07 material=OK
+[Temporal AO Verify] history=0 enabled=0 accepted=0 rejected=209408 max_change=0 max_error=0
+[AO Receiver Verify] stable=0 newly_revealed=0 max_reveal_weight=0 mean_abs_delta=0 mean_darkening=0 max_darkening=0
+[Deformed Motion Verify] pixels=0 max_error_px=0
+[SSAO Reference] 51 pixels max error 5.9604645e-08 projection-boundary skips 12
+[Blur Reference] 208 pixels max error 1.7881393e-07 guidance plane | AO-grid neighbor differences raw 0.0017577909 blurred 0.00038171157 pairs 202652
+[Resolve Reference] 234 pixels max error 0 sparse unmatched 0 | AO 641x361
+[SSAO Verify] finite [0,1], background white | covered 209408 min 0.6185813 max 1 mean 0.99657439
+[Blur Verify] finite [0,1], background white | min 0.63065851 max 1 mean 0.99664634
+[Motion Verify] history=0 candidates=0 invalid=209408 max_px=0 max_error_px=0 reference=triangle samples
+[Prepass Verify] 641x361 covered 209408 unit view normals + linear reconstruction OK | main depth matched max error 0
+[GPU Timing Average] Reflection Trace: 0.000 ms | Reflection Spatial: 0.000 ms | Reflection Temporal: 0.000 ms | Skinning: 0.037 ms | AS Update: 0.156 ms | Prepass: 0.053 ms | SSAO: 0.143 ms | Blur: 0.079 ms | Resolve: 0.006 ms | Temporal: 1.802 ms | HiZ Setup: 0.000 ms | Cull/Compact: 0.001 ms | Shadow: 0.057 ms | Main: 1.256 ms | Total: 3.590 ms | Samples: 1
+[Skinning Verify] vertices=13798 position=0.000 normal=0.000 previous=0.000
+[Ray Skinning Verify] triangles=20119 raster_position_error=0.000 normals=OK refit=BLAS+TLAS
+[Ray Query Verify] rays=128 hits=96 misses=32 max_distance_error=0.000 material=OK
+[Temporal AO Verify] history=0 enabled=0 accepted=0 rejected=209408 max_change=0.000 max_error=0.000
+[AO Receiver Verify] stable=0 newly_revealed=0 max_reveal_weight=0.00000000 mean_abs_delta=0.00000000 mean_darkening=0.00000000 max_darkening=0.00000000
+[Deformed Motion Verify] pixels=12 max_error_px=0.00137544
+[SSAO Reference] 53 pixels max error 0.00000012 projection-boundary skips 10
+[Blur Reference] 208 pixels max error 2.3841858e-07 guidance plane | AO-grid neighbor differences raw 0.001837051 blurred 0.00042147334 pairs 202654
+[Resolve Reference] 234 pixels max error 0 sparse unmatched 0 | AO 641x361
+[SSAO Verify] finite [0,1], background white | covered 209408 min 0.63233906 max 1 mean 0.99616439
+[Blur Verify] finite [0,1], background white | min 0.64349294 max 1 mean 0.99624069
+[Motion Verify] history=1 candidates=209408 invalid=0 max_px=0.56010842 max_error_px=0.0013754368 reference=triangle samples
+[Prepass Verify] 641x361 covered 209408 unit view normals + linear reconstruction OK | main depth matched max error 0
+[Skinning Verify] vertices=13798 position=3.8743019e-07 normal=9.1314316e-05 previous=4.1723251e-07
+[Ray Skinning Verify] triangles=20119 raster_position_error=0 normals=OK refit=BLAS+TLAS
+[Ray Query Verify] rays=128 hits=96 misses=32 max_distance_error=7.7486038e-07 material=OK
+[Temporal AO Verify] history=0 enabled=0 accepted=0 rejected=209408 max_change=0 max_error=0
+[AO Receiver Verify] stable=0 newly_revealed=0 max_reveal_weight=0 mean_abs_delta=0 mean_darkening=0 max_darkening=0
+[Deformed Motion Verify] pixels=11 max_error_px=0.0013754368
+[SSAO Reference] 45 pixels max error 5.9604645e-08 projection-boundary skips 18
+[Blur Reference] 208 pixels max error 1.7881393e-07 guidance plane | AO-grid neighbor differences raw 0.0017447502 blurred 0.00042656695 pairs 202655
+[Resolve Reference] 234 pixels max error 0 sparse unmatched 0 | AO 641x361
+[SSAO Verify] finite [0,1], background white | covered 209408 min 0.58890212 max 1 mean 0.99610275
+[Blur Verify] finite [0,1], background white | min 0.58890212 max 1 mean 0.99618222
+[Motion Verify] history=1 candidates=209408 invalid=0 max_px=0.54096693 max_error_px=0.0013754368 reference=triangle samples
+[Prepass Verify] 641x361 covered 209408 unit view normals + linear reconstruction OK | main depth matched max error 0
+[Skinning Verify] vertices=13798 position=3.8743019e-07 normal=0.00038519502 previous=3.8743019e-07
+[Ray Skinning Verify] triangles=20119 raster_position_error=0 normals=OK refit=BLAS+TLAS
+[Ray Query Verify] rays=128 hits=96 misses=32 max_distance_error=7.7486038e-07 material=OK
+[Temporal AO Verify] history=0 enabled=0 accepted=0 rejected=209408 max_change=0 max_error=0
+[AO Receiver Verify] stable=0 newly_revealed=0 max_reveal_weight=0 mean_abs_delta=0 mean_darkening=0 max_darkening=0
+[Deformed Motion Verify] pixels=12 max_error_px=0.0016568303
+[SSAO Reference] 56 pixels max error 5.9604645e-08 projection-boundary skips 7
+[Blur Reference] 208 pixels max error 2.3841858e-07 guidance plane | AO-grid neighbor differences raw 0.0014706171 blurred 0.00037524407 pairs 202657
+[Resolve Reference] 234 pixels max error 0 sparse unmatched 0 | AO 641x361
+[SSAO Verify] finite [0,1], background white | covered 209408 min 0.57126391 max 1 mean 0.99662501
+[Blur Verify] finite [0,1], background white | min 0.58944482 max 1 mean 0.99670385
+[Motion Verify] history=1 candidates=209408 invalid=0 max_px=1.0822012 max_error_px=0.0016568303 reference=triangle samples
+[Prepass Verify] 641x361 covered 209408 unit view normals + linear reconstruction OK | main depth matched max error 0

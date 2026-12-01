@@ -53,12 +53,15 @@ void main() {
             float sceneDepth=texelFetch(depthTexture,other,0).r;
             if(sceneDepth>=1) continue;
             vec3 surface=reconstruct(other,sceneDepth);
+            // A fetched surface behind the sample contributes exactly zero.
+            // Reject it before tangent-plane and distance weighting work.
+            if(surface.z<q.z+bias) continue;
             // A snapped pixel center on the same plane can appear in front of Q.
             // Only geometry above the receiver tangent plane can block its hemisphere.
             if(dot(surface-p,n)<=bias) continue;
             // Reject distant layers and attenuate to zero at the radius boundary.
             float weight=1-smoothstep(0,radius,length(surface-p));
-            blocked+=(surface.z>=q.z+bias?1:0)*weight;
+            blocked+=weight;
         }
         // Missing screen-space information contributes no occlusion, avoiding edge bands.
         visibility=clamp(1-blocked/float(v.settings.w),0,1);
