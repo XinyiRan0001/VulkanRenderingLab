@@ -4337,7 +4337,12 @@ void VulkanContext::StartRayTiming(const std::string& path, int warmup, int samp
         << " dynamicAS=" << m_Reflections->Dynamic()
         << " updateMode=" << (m_ReuseRayAfterSubmission ? "reuse" : "every-frame")
         << " animationPlaying=" << m_AnimationControls.playing << " animationTime=" << m_AnimationControls.time
-        << " animationStep=1/60 light=frozen";
+        << " animationStep=1/60 light=frozen timingSchema=2"
+        << " aoMode=" << (m_ScenePrepass ? m_ScenePrepass->Mode() : 0)
+        << " aoScale=" << (m_HalfAo ? "half" : "full")
+        << " aoTemporal=" << (m_ScenePrepass && m_ScenePrepass->TemporalEnabled())
+        << " aoSamples=" << (m_ScenePrepass ? int(m_ScenePrepass->AoSettings().z) : 0)
+        << " shadow=" << m_ShadowMode << " roughReflections=" << bool(m_RoughFilter);
     m_Renderer->StartAoTiming(path, warmup, samples, metadata.str(), true);
     m_AoTimingActive = true;
 }

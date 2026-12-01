@@ -16,7 +16,8 @@ if not paths:
     parser.error("No timing CSV files matched")
 fields = ["skinning_ms", "gather_ms", "blas_update_ms", "tlas_update_ms",
           "as_update_ms", "main_ms", "total_ms", "reflection_trace_ms",
-          "reflection_filter_ms", "reflection_temporal_ms", "prepass_ms"]
+          "reflection_filter_ms", "reflection_temporal_ms", "prepass_ms", "ssao_ms", "blur_ms", "resolve_ms",
+          "temporal_ms", "hiz_ms", "culling_ms", "shadow_ms"]
 writer = csv.writer(sys.stdout, lineterminator="\n")
 writer.writerow(["file", "samples"] + [f"{field}_{stat}" for field in fields
                                        for stat in ("mean", "median", "p95")])
@@ -30,8 +31,9 @@ for filename in paths:
         raise ValueError(f"Invalid frame sequence: {filename}")
     result = [filename, len(rows)]
     for field in fields:
-        if field == "prepass_ms" and field not in rows[0]:
-            result.extend(["", "", ""])  # Earlier ray captures did not export this interval.
+        if field in {"prepass_ms", "ssao_ms", "blur_ms", "resolve_ms", "temporal_ms",
+                     "hiz_ms", "culling_ms", "shadow_ms"} and field not in rows[0]:
+            result.extend(["", "", ""])  # Earlier captures did not export every frame interval.
             continue
         values = sorted(float(row[field]) for row in rows)
         if any(not math.isfinite(value) or value < 0 for value in values):

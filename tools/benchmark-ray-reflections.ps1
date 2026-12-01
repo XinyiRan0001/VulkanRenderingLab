@@ -9,7 +9,9 @@ param(
     [switch]$CompareTriangleMemory,
     [switch]$CompareSkinningMemory,
     [switch]$CompareSkinningInputMemory,
-    [switch]$CompareSkinningDeltaMemory
+    [switch]$CompareSkinningDeltaMemory,
+    [switch]$FrameProfile,
+    [switch]$CompareAoChain
 )
 $ErrorActionPreference = "Stop"
 if ($Repeats -lt 1 -or $Repeats -gt 20) { throw "Repeats must be 1..20" }
@@ -20,6 +22,8 @@ if ($CompareTriangleMemory -and ($CompareBlas -or $CompareGather -or $FixedPose 
 if ($CompareSkinningMemory -and ($CompareTriangleMemory -or $CompareBlas -or $CompareGather -or $FixedPose -ge 0)) { throw "Skinning memory comparison cannot combine other comparisons" }
 if ($CompareSkinningInputMemory -and ($CompareSkinningMemory -or $CompareTriangleMemory -or $CompareBlas -or $CompareGather -or $FixedPose -ge 0)) { throw "Skinning input comparison cannot combine other comparisons" }
 if ($CompareSkinningDeltaMemory -and ($CompareSkinningInputMemory -or $CompareSkinningMemory -or $CompareTriangleMemory -or $CompareBlas -or $CompareGather -or $FixedPose -ge 0)) { throw "Skinning delta comparison cannot combine other comparisons" }
+if ($FrameProfile -and ($CompareSkinningDeltaMemory -or $CompareSkinningInputMemory -or $CompareSkinningMemory -or $CompareTriangleMemory -or $CompareBlas -or $CompareGather -or $FixedPose -ge 0)) { throw "Frame profile cannot combine other comparisons" }
+if ($CompareAoChain -and ($FrameProfile -or $CompareSkinningDeltaMemory -or $CompareSkinningInputMemory -or $CompareSkinningMemory -or $CompareTriangleMemory -or $CompareBlas -or $CompareGather -or $FixedPose -ge 0)) { throw "AO chain comparison cannot combine other comparisons" }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $projectRoot
 try {
@@ -34,7 +38,12 @@ try {
         if ($CompareSkinningMemory) { $modes = @("host", "device") }
         if ($CompareSkinningInputMemory) { $modes = @("host", "device") }
         if ($CompareSkinningDeltaMemory) { $modes = @("host", "device") }
-        if ($repeat % 2 -eq 0) { [array]::Reverse($modes) }
+        if ($FrameProfile) { $modes = @("current") }
+        if ($CompareAoChain) {
+            $aoModes = @("on", "prepass", "off")
+            $start = ($repeat - 1) % 3
+            $modes = @($aoModes[$start], $aoModes[($start + 1) % 3], $aoModes[($start + 2) % 3])
+        } elseif ($repeat % 2 -eq 0) { [array]::Reverse($modes) }
         foreach ($mode in $modes) {
             $prefix = Join-Path $OutputDirectory "reflections-$mode-$repeat"
             $modeArguments = @("--ray-reflections", $mode, "--ray-gather", "all", "--ray-triangle-memory", "host")
@@ -57,13 +66,23 @@ try {
                 $modeArguments = @("--ray-reflections", "on", "--ray-gather", "dynamic", "--ray-blas", "combined", "--ray-triangle-memory", "device", "--skinning-output-memory", "device", "--skinning-input-memory", $mode)
             } elseif ($CompareSkinningDeltaMemory) {
                 $modeArguments = @("--ray-reflections", "on", "--ray-gather", "dynamic", "--ray-blas", "combined", "--ray-triangle-memory", "device", "--skinning-output-memory", "device", "--skinning-input-memory", "device", "--skinning-delta-memory", $mode)
+            } elseif ($FrameProfile -or $CompareAoChain) {
+                $modeArguments = @("--ray-reflections", "on", "--ray-gather", "dynamic", "--ray-blas", "combined", "--ray-triangle-memory", "device", "--skinning-output-memory", "device", "--skinning-input-memory", "device", "--skinning-delta-memory", "device")
+                if ($CompareAoChain) {
+                    $aoOptions = @{
+                        on = "--ssao"
+                        prepass = "--prepass"
+                        off = "--no-ssao"
+                    }
+                    $modeArguments += @($aoOptions[$mode], "--ao-temporal", "off", "--ao-resolution", "full", "--ao-sampling", "fixed")
+                }
             } else {
                 $modeArguments += @("--skinning-output-memory", "host")
             }
-            if (!$CompareSkinningInputMemory -and !$CompareSkinningDeltaMemory) {
+            if (!$CompareSkinningInputMemory -and !$CompareSkinningDeltaMemory -and !$FrameProfile -and !$CompareAoChain) {
                 $modeArguments += @("--skinning-input-memory", "host")
             }
-            if (!$CompareSkinningDeltaMemory) {
+            if (!$CompareSkinningDeltaMemory -and !$FrameProfile -and !$CompareAoChain) {
                 $modeArguments += @("--skinning-delta-memory", "host")
             }
             & .\build\Release\VulkanRenderingLab.exe --ray-query-scene `

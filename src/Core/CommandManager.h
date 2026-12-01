@@ -19,6 +19,7 @@
 #include "SkyboxPipeline.h"
 
 #include <vector>
+#include <array>
 #include "GpuCulling.h"
 #include "HiZ.h"
 #include "ScenePrepass.h"
@@ -34,6 +35,23 @@ class CommandManager
     RoughReflectionFilter* m_RoughFilter=nullptr;
     FrustumDebug* m_LegIkOverlay=nullptr;
 public:
+    struct TimingRegion
+    {
+        const char* name;
+        uint32_t startQuery;
+        uint32_t endQuery;
+    };
+    inline static constexpr std::array<TimingRegion, 14> TimingRegions{{
+        {"skinning", 18, 19}, {"as_update", 20, 21}, {"prepass", 8, 9},
+        {"reflection_trace", 22, 23}, {"reflection_temporal", 26, 27}, {"reflection_filter", 24, 25},
+        {"ssao", 10, 11}, {"blur", 12, 13}, {"resolve", 14, 15}, {"temporal", 16, 17},
+        {"hiz", 6, 7}, {"culling", 4, 5}, {"shadow", 0, 1}, {"main", 2, 3}
+    }};
+    struct TimingSpan
+    {
+        double startMs = 0, endMs = 0;
+        bool active = false;
+    };
     struct GpuTimingResult
     {
         double reflectionTraceMs = 0, reflectionFilterMs = 0, reflectionTemporalMs = 0;
@@ -50,6 +68,7 @@ public:
         double shadowPassMs = 0.0;
         double mainPassMs = 0.0;
         double totalGpuMs = 0.0;
+        std::array<TimingSpan, TimingRegions.size()> spans{};
     };
 
     CommandManager(

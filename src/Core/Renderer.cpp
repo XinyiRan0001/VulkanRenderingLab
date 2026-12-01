@@ -103,7 +103,12 @@ bool Renderer::DrawFrame()
                         << ',' << timing.gatherMs << ',' << timing.blasUpdateMs << ',' << timing.tlasUpdateMs
                         << ',' << timing.accelerationUpdateMs << ',' << timing.mainPassMs << ',' << timing.totalGpuMs
                         << ',' << timing.reflectionTraceMs << ',' << timing.reflectionFilterMs << ',' << timing.reflectionTemporalMs
-                        << ',' << timing.prepassMs << '\n';
+                        << ',' << timing.prepassMs << ',' << timing.ssaoMs << ',' << timing.blurMs
+                        << ',' << timing.resolveMs << ',' << timing.temporalMs << ',' << timing.hiZPassMs
+                        << ',' << timing.cullingPassMs << ',' << timing.shadowPassMs;
+                    for (const auto& span : timing.spans)
+                        m_AoTimingFile << ',' << span.startMs << ',' << span.endMs << ',' << int(span.active);
+                    m_AoTimingFile << '\n';
                 }
                 ++m_AoTimingWritten;
             }
@@ -489,9 +494,12 @@ void Renderer::StartAoTiming(const std::string& path,int warmup,int samples,cons
     if(warmup<0||samples<2)throw std::runtime_error("Invalid AO timing sample counts");
     m_AoTimingFile.open(path,std::ios::trunc);if(!m_AoTimingFile)throw std::runtime_error("Cannot create AO timing CSV");
     m_AoTimingFile << "# " << metadata << " warmup=" << warmup << " measured=" << samples << '\n';
-    if (m_RayTiming)
-        m_AoTimingFile << "frame,skinning_ms,gather_ms,blas_update_ms,tlas_update_ms,as_update_ms,main_ms,total_ms,reflection_trace_ms,reflection_filter_ms,reflection_temporal_ms,prepass_ms\n";
-    else
+    if (m_RayTiming) {
+        m_AoTimingFile << "frame,skinning_ms,gather_ms,blas_update_ms,tlas_update_ms,as_update_ms,main_ms,total_ms,reflection_trace_ms,reflection_filter_ms,reflection_temporal_ms,prepass_ms,ssao_ms,blur_ms,resolve_ms,temporal_ms,hiz_ms,culling_ms,shadow_ms";
+        for (const auto& region : CommandManager::TimingRegions)
+            m_AoTimingFile << ',' << region.name << "_start_ms," << region.name << "_end_ms," << region.name << "_active";
+        m_AoTimingFile << '\n';
+    } else
         m_AoTimingFile << "frame,skinning_ms,prepass_ms,ssao_ms,blur_ms,resolve_ms,temporal_ms,main_ms,total_ms\n";
     m_AoTimingWarmup=warmup;m_AoTimingExpected=samples;m_AoTimingSeen=m_AoTimingWritten=0;m_Quiet=true;
 }

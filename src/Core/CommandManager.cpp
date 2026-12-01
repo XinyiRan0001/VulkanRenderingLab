@@ -750,7 +750,7 @@ bool CommandManager::GetGpuTimingResult(
     result.resolveMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[15]-timestamps[14])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.blurMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[13]-timestamps[12])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.ssaoMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[11]-timestamps[10])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
-    result.prepassMs = m_PrepassEnabled && !m_BenchmarkMode ? double(timestamps[9]-timestamps[8])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
+    result.prepassMs = m_Prepass && (m_PrepassEnabled || m_RoughFilter) && !m_BenchmarkMode ? double(timestamps[9]-timestamps[8])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.hiZPassMs = double(timestamps[7]-timestamps[6])*nanosecondsPerTick*nanosecondsToMilliseconds;
     result.cullingPassMs = double(timestamps[5]-timestamps[4])*nanosecondsPerTick*nanosecondsToMilliseconds;
     result.shadowPassMs =
@@ -765,6 +765,26 @@ bool CommandManager::GetGpuTimingResult(
         totalNanoseconds *
         nanosecondsToMilliseconds;
 
+    const bool aoActive = m_Prepass && m_RawAoEnabled && !m_BenchmarkMode;
+    const bool roughActive = m_RoughFilter != nullptr;
+    const std::array<bool, TimingRegions.size()> active{{
+        m_Skinning != nullptr, m_Reflections && m_Reflections->UpdatesEnabled(),
+        m_Prepass && (m_PrepassEnabled || m_RoughFilter) && !m_BenchmarkMode,
+        roughActive, roughActive, roughActive,
+        aoActive, aoActive, aoActive, aoActive,
+        m_HiZ && m_RunHiZ,
+        (m_Culling && m_RunCulling) || (m_Inspector && m_InspectorEnabled && !m_BenchmarkMode),
+        true, true
+    }};
+    const double millisecondsPerTick = nanosecondsPerTick * nanosecondsToMilliseconds;
+    for (size_t i = 0; i < TimingRegions.size(); ++i) {
+        const auto& region = TimingRegions[i];
+        result.spans[i] = {
+            double(timestamps[region.startQuery] - timestamps[18]) * millisecondsPerTick,
+            double(timestamps[region.endQuery] - timestamps[18]) * millisecondsPerTick,
+            active[i]
+        };
+    }
     return true;
 }
 // Diagnostic readback only: caller waits for the render fence and has not presented yet.

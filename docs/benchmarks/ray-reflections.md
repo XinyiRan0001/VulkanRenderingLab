@@ -354,3 +354,19 @@ This experiment measures placement of the shared morph/adjacency array. It does 
 The application's default delta/adjacency policy is now device-local. `--skinning-delta-memory host` retains the reference path. Pose matrices and morph weights use their existing per-frame upload path.
 
 A final 10-sample run without memory-policy arguments confirmed device-local delta, input, output and triangle buffers through the normal entry point. Delta selected memory type 1, heap 0, flags 1; CSV sample validation passed. Its files are `build/skinning-delta-memory-validation/default-device.*`.
+
+## Complete GPU frame profile
+
+The next capture exports the existing SSAO, blur, resolve, temporal, Hi-Z, culling and shadow timings along with 14 top-level start/end intervals and active flags. Schema 2 retains earlier scalar-column ordering. The plotting tool computes per-frame coverage unions and overlaps, counting AS children through their parent. Earlier captures remain supported by the scalar summarizer.
+
+The animated Hello mirror baseline averages 2.516 ms over three runs and 3000 measured frames. The AO chain averages 1.423 ms, or 56.6% of that interval; main averages 0.692 ms. AO temporal blending is disabled, but its compute/history-copy region still averages 0.397 ms. These measurements make AO the next candidate for a controlled pass-bypass comparison.
+
+The [full profile, figure and archived data](data/frame-profile/README.md) record interval boundaries, enabled stages, per-run statistics and coverage caveats. Active intervals leave 0.000227 ms uncovered on average, with no resolved overlap in this dataset. Dependency waits can lie within those active intervals.
+
+## AO chain isolation, 2026-12-01
+
+The three-mode comparison holds Ray Query reflections and all device-local buffer policies fixed. Each mode has three runs of 1000 measured frames after 300 warmup frames, with the mode order rotated each round. Mean GPU total is 2.5163 ms with AO, 1.0517 ms with only geometry prepass, and 0.9356 ms with both disabled. The four AO regions sum to 1.4297 ms. AS update stays approximately 0.1472 ms across modes.
+
+Prepass-only and off captures are exactly RGB-identical at a fixed Hello pose. AO on changes 45000 pixels with maximum channel difference 21, so disabling AO represents a quality tradeoff. The next candidate is removing unnecessary temporal compute/history-copy work while temporal blending is disabled, with equivalent-image and history-state validation. That region currently averages 0.4240 ms.
+
+The [AO comparison report and archived 9000-frame dataset](data/ao-chain/README.md) include per-run statistics, phase plots, arguments, validation images and synchronization logs. All three validation runs and 17 Release CTest targets passed. Total differences also include changes in other phase intervals and runtime variation.

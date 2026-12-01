@@ -1,0 +1,10 @@
+file,source_csv,samples,sha256
+reflections-off-1.csv,build/ao-chain-benchmark/reflections-off-1.csv,1000,688bb1240aa153f084d1314e4c652ce0051deb96c0b75bba566dc5ca055bd8e6
+reflections-off-2.csv,build/ao-chain-benchmark/reflections-off-2.csv,1000,51b2497923a14cca2d8daa205050f57b5f8cfe9879fc4eda28457d7551b7ee8b
+reflections-off-3.csv,build/ao-chain-benchmark/reflections-off-3.csv,1000,b4a6eba4a2d49f2ca1e09489b0a8e246afb1ab43d1a8245be3d988418080b494
+reflections-on-1.csv,build/ao-chain-benchmark/reflections-on-1.csv,1000,541c712eb0442ddcf07c5fb07ff7480e235242a2d2f4fdc0dd5eee1fa2508afb
+reflections-on-2.csv,build/ao-chain-benchmark/reflections-on-2.csv,1000,eb47308f33b167ca6a2ad41dd751c4c8e06b7cd244b5ef06d2a7c65f99e04f2b
+reflections-on-3.csv,build/ao-chain-benchmark/reflections-on-3.csv,1000,695a1de4d6fe13d5d402d1d37967a8b1d14f0de4cf35dbbb1512ac702eb1a3e9
+reflections-prepass-1.csv,build/ao-chain-benchmark/reflections-prepass-1.csv,1000,be4c7f299639aabe0990ff331a3d23c23ff3b6923be7688ac9bc8d369cdffa55
+reflections-prepass-2.csv,build/ao-chain-benchmark/reflections-prepass-2.csv,1000,6298e79014037874327ec4c17ebe2fe67c16299afe66d8d09a7849114ed334cd
+reflections-prepass-3.csv,build/ao-chain-benchmark/reflections-prepass-3.csv,1000,f275f4b7f5c8f6bee1b1ae6ead82d89f1b8a42552e255ba9e24dd0287e14f522
