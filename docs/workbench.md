@@ -107,3 +107,9 @@ The visibility-specific script checks counter partitions and group totals, zero 
 The rough-specific verification script requires Python and Pillow for viewport comparisons. At 1600 x 900 it captures all four presets and repeats Raw / 1 spp before resizing. Raw/filtered pairs and 1/8-sample pairs must differ; the repeated raw reference must be exactly RGB-identical in the scene region, excluding UI. Application checks verify actual renderer controls, locked pose, nonzero trace/spatial/temporal/total intervals, preservation through AO-resolution and window rebuilds, unlock and reset behavior. Synchronization validation remains enabled. Output is saved under `build/rough-workbench-validation/`.
 
 The 2026-12-02 run passed all of these checks, all 19 CTest targets and the legacy rough-reflection Ray Query validation at 641 x 361. The preset catalog test covers all four unique raw/filtered and sample-budget combinations and invalid indices. Captured timings are live validation observations, not a statistical performance experiment.
+
+## Motion reflection history
+
+In **Rough reflections**, select **Filtered / 1 spp**, then **Unlock animation** and enable **Motion temporal history**. Orbit the camera to inspect stability while both the view and the character change. This feeds the filtered output; Raw continues to display the original samples. The mode reprojects static floor receivers, rejects reflected-hit changes, clips history to the current neighborhood, and caps each pixel at eight frames. Reflected objects are not motion-tracked, so rapid movement can still leave residual lag.
+
+Fixed-pose comparison buttons and guided sampling/filtering steps disable temporal history to retain their spatial-only comparison. AO/window rebuilds preserve the selected mode and start fresh history. Reset showcase restores temporal history off. See [technical details and repeatable validation](reflection-reprojection.md).

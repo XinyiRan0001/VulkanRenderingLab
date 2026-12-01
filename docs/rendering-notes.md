@@ -67,8 +67,9 @@ directions contribute zero but remain in the total sample count. F11 compares
 scene-ray reflection with the existing environment-only approximation. Receiver
 Fresnel is already included in the rough output and is not multiplied again at
 composition. The ideal/stylized mirror path retains its existing composition.
-Spatial filtering and opt-in static temporal accumulation are available. Motion
-reprojection and rough multi-bounce transport are not implemented.
+Spatial filtering, opt-in static accumulation and a conservative receiver-reprojected
+short history mode are available. See [motion history](reflection-reprojection.md)
+for rejection criteria and limitations. Rough multi-bounce transport is not implemented.
 
 
 For a preset that selects the Release executable, repository working directory,

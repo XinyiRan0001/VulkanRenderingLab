@@ -35,11 +35,11 @@ void ApplyShowcaseTechnique(VulkanContext& context,WorkbenchState& s,ShowcaseTec
 
 void SetRoughComparisonPose(VulkanContext& context,WorkbenchState& state,bool locked) {
     if(state.scene!=1) throw std::runtime_error("Reference reflection pose requires the rough showcase");
+    if(locked) {state.reflectionTemporal=false;context.SetReflectionTemporal(false);}
     if(state.roughPoseLocked==locked) return;
     if(locked) {
         context.SetAnimationClip(GetShowcase(state.scene).animation);
         context.SetAnimationTime(.5f);
-        context.SetReflectionTemporal(false);
         context.ResetWorkbenchCamera();
     } else if(auto* playback=context.Playback()) playback->playing=true;
     state.roughPoseLocked=locked;

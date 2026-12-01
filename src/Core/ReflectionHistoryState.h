@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <cstddef>
 
-// Whole-frame invalidation for the static-only temporal stage. State advances
+// Whole-frame invalidation from the selected temporal mode's signature. State advances
 // only after submission; preparing an unsubmitted frame cannot create history.
 class ReflectionHistoryState {
 public:
@@ -15,6 +15,7 @@ public:
         if(m_Enabled!=enabled){m_Enabled=enabled;m_Valid=false;m_Frames=0;m_Phase=0;}
     }
     bool Enabled() const {return m_Enabled;}
+    void Invalidate(){m_Valid=false;m_Frames=0;}
     uint32_t Frames() const {return m_Frames;}
     Frame Prepare(const Snapshot& snapshot){
         m_Prepared=snapshot;

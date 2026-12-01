@@ -3,17 +3,60 @@ layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0) uniform sampler2D currentTexture;
 layout(binding=1) uniform sampler2D historyTexture;
 layout(binding=2,rgba32f) uniform writeonly image2D accumulatedImage;
-layout(binding=3) uniform Camera{mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;} camera;
+layout(binding=3) uniform Camera{
+    mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;
+    mat4 previousViewProjection;ivec4 temporal;
+} camera;
+layout(binding=4) uniform sampler2D receiverDepth;
+layout(binding=5) uniform sampler2D hitGuide;
+layout(binding=6) uniform sampler2D previousHitGuide;
+layout(binding=7) uniform sampler2D previousGeometry;
+layout(binding=8,rgba32f) uniform writeonly image2D geometryImage;
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
     if(any(greaterThanEqual(pixel,camera.size.xy)))return;
     vec4 current=texelFetch(currentTexture,pixel,0),result=current;
-    // Static-only: CPU scene/camera signature must validate the whole history.
+    vec4 geometry=vec4(0);
+    if(abs(current.a)>.1){
+        vec2 uv=(vec2(pixel)+.5)/vec2(camera.size.xy);
+        vec4 view=camera.inverseProjection*vec4(uv*2-1,texelFetch(receiverDepth,pixel,0).r,1);
+        geometry=vec4((camera.inverseView*(view/view.w)).xyz,1);
+    }
+    // Preserve the exact static estimator for reference experiments.
     // Keep sharp/invalid pixels exact, and never average roughness/diagnostic tags.
-    if(camera.sequence.y!=0 && camera.sequence.z>0 && abs(current.a)>.1){
+    if(camera.temporal.x==0 && camera.sequence.y!=0 && camera.sequence.z>0 && abs(current.a)>.1){
         vec4 previous=texelFetch(historyTexture,pixel,0);
         if(abs(abs(previous.a)-abs(current.a))<.001)
             result.rgb=mix(previous.rgb,current.rgb,1.0/float(camera.sequence.z+1));
     }
+    // The current demo has static planar receivers. Reproject their world points;
+    // reflected objects use conservative hit-guide rejection, not object motion.
+    if(camera.temporal.x!=0 && camera.sequence.y!=0 && camera.sequence.z>0 && geometry.w>0){
+        vec4 clip=camera.previousViewProjection*vec4(geometry.xyz,1);
+        vec2 uv=clip.xy/clip.w*.5+.5;
+        if(clip.w>0 && clip.z>=0 && clip.z<=clip.w && all(greaterThanEqual(uv,vec2(0))) && all(lessThan(uv,vec2(1)))){
+            ivec2 p=ivec2(uv*vec2(camera.size.xy));
+            vec4 previous=texelFetch(historyTexture,p,0);
+            vec4 oldGeometry=texelFetch(previousGeometry,p,0);
+            vec4 hit=texelFetch(hitGuide,pixel,0),oldHit=texelFetch(previousHitGuide,p,0);
+            float tolerance=.02+.002*length(geometry.xyz-camera.inverseView[3].xyz);
+            bool sameHit=(hit.w<0 && oldHit.w<0) ||
+                (hit.w>0 && oldHit.w>0 && dot(hit.xyz,oldHit.xyz)>.95 && abs(hit.w-oldHit.w)<.03*max(1.,hit.w));
+            if(oldGeometry.w>0 && distance(geometry.xyz,oldGeometry.xyz)<tolerance &&
+               abs(abs(previous.a)-abs(current.a))<.001 && sameHit){
+                vec3 low=current.rgb,high=current.rgb;
+                for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+                    ivec2 q=clamp(pixel+ivec2(x,y),ivec2(0),camera.size.xy-1);
+                    vec4 sampleValue=texelFetch(currentTexture,q,0);
+                    if(abs(abs(sampleValue.a)-abs(current.a))<.001){
+                        low=min(low,sampleValue.rgb);high=max(high,sampleValue.rgb);
+                    }
+                }
+                geometry.w=min(oldGeometry.w+1,8.);
+                result.rgb=mix(clamp(previous.rgb,low,high),current.rgb,1./geometry.w);
+            }
+        }
+    }
     imageStore(accumulatedImage,pixel,result);
+    imageStore(geometryImage,pixel,geometry);
 }

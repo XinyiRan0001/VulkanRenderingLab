@@ -1525,7 +1525,7 @@ void VulkanContext::SetupCameraControls()
             }
             if (action == GLFW_PRESS) {
                 if(context->m_LegIk && key==GLFW_KEY_Y){context->SetLegIkEnabled(!context->m_LegIkEnabled);return;}
-                if(context->m_RoughFilter && key==GLFW_KEY_Q){context->SetReflectionTemporal(!context->m_RoughFilter->TemporalEnabled());return;}
+                if(context->m_RoughFilter && key==GLFW_KEY_Q){if(context->m_WorkbenchState)context->SetReflectionReprojection(true);context->SetReflectionTemporal(!context->m_RoughFilter->TemporalEnabled());return;}
                 if(context->m_RoughFilter && key==GLFW_KEY_N){context->SetReflectionHitGuidance(!context->m_RoughFilter->HitGuidance());return;}
                 if(context->m_RoughFilter && key==GLFW_KEY_B){context->SetReflectionDenoise(!context->m_Reflections->Filtered());return;}
                 if(context->m_Reflections && key==GLFW_KEY_F11){context->SetRayReflections(!context->m_Reflections->Enabled(),context->m_Reflections->Debug());return;}
@@ -4134,6 +4134,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const auto controllerState=m_CharacterControl?m_CharacterControl->Snapshot():CharacterLocomotion::State{};
     const auto controlInput=m_ControlTestInput;const bool controlOverride=m_ControlTestOverride,controlDebug=m_ControlDebug;
     const auto animation=m_AnimationControls;
+    const bool rayReprojection=m_RoughFilter && m_RoughFilter->Reprojection();
     const bool rayTemporal=m_RoughFilter && m_RoughFilter->TemporalEnabled();
     const bool rayFurnace=m_RoughFilter && m_RoughFilter->Furnace();
     const int raySamples=m_RoughFilter?m_RoughFilter->Samples():8;
@@ -4141,7 +4142,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const bool rayFiltered=!m_Reflections || m_Reflections->Filtered();
     const bool rayStylized=m_Reflections && m_Reflections->Stylized();
     const bool rayEnabled=m_Reflections && m_Reflections->Enabled();const int rayDebug=m_Reflections?m_Reflections->Debug():0;
-    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
+    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
         std::apply([&](const auto&... member) { ((context.*(member.first)=member.second),...); },fields);
         context.m_CommandManager->SetSkyboxEnabled(context.m_EnableSkybox);
         context.ConfigureAo(ao.x,ao.y,int(ao.z),planeAware);
@@ -4157,7 +4158,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
         context.m_ControlTestInput=controlInput;context.m_ControlTestOverride=controlOverride;context.m_ControlDebug=controlDebug;
         if(context.m_AnimationRig){context.m_AnimationControls=animation;context.m_AnimationControls.scrubbing=false;context.m_AnimationControls.modeDirty=context.m_AnimationControls.discontinuity=true;}
         if(context.m_Reflections){context.SetRayReflections(rayEnabled,rayDebug);context.m_Reflections->SetStylized(rayStylized);context.m_Reflections->SetFiltered(rayFiltered);}
-        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetTemporal(rayTemporal);}
+        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);}
     };
 }
 
@@ -4178,7 +4179,10 @@ void VulkanContext::SetTemporalAo(bool enabled){
     m_ScenePrepass->SetTemporalAo(enabled);
     m_CommandManager->Refresh();
 }
-void VulkanContext::ResetMotionHistory(){if(m_ScenePrepass)m_ScenePrepass->ResetMotionHistory();}
+void VulkanContext::ResetMotionHistory(){
+    if(m_ScenePrepass)m_ScenePrepass->ResetMotionHistory();
+    if(m_RoughFilter)m_RoughFilter->ResetHistory();
+}
 void VulkanContext::SetMotionTestOffset(float offset){
     m_Renderer->WaitForFrame();InstanceData instance;
     m_InstanceBuffer->DownloadData(&instance,sizeof(instance));
@@ -4274,8 +4278,12 @@ void VulkanContext::ConfigureReflectionSampling(int samples,const std::string& d
     }
 }
 
+void VulkanContext::SetReflectionReprojection(bool enabled){
+    if(m_RoughFilter)m_RoughFilter->SetReprojection(enabled);
+}
 void VulkanContext::SetReflectionTemporal(bool enabled){
-    if(m_RoughFilter){m_RoughFilter->SetTemporal(enabled);std::cout<<"[Reflection Temporal] "<<(enabled?"ON":"OFF")<<" static-only [Q]"<<std::endl;}
+    if(m_WorkbenchState)m_WorkbenchState->reflectionTemporal=enabled;
+    if(m_RoughFilter){m_RoughFilter->SetTemporal(enabled);std::cout<<"[Reflection Temporal] "<<(enabled?"ON":"OFF")<<" mode="<<(m_RoughFilter->Reprojection()?"motion":"static")<<" [Q]"<<std::endl;}
 }
 
 void VulkanContext::SetLegIkEnabled(bool enabled){
@@ -4469,6 +4477,7 @@ RoughReflectionReport VulkanContext::GetRoughReflectionReport() const {
     if(!m_RoughFilter || !m_Reflections) return report;
     report.available=true; report.enabled=m_Reflections->Enabled(); report.filtered=m_Reflections->Filtered();
     report.temporal=m_RoughFilter->TemporalEnabled(); report.samples=m_RoughFilter->Samples();
+    report.reprojection=m_RoughFilter->Reprojection();
     report.timingValid=m_Renderer->HasTiming();
     if(report.timingValid) {
         const auto& timing=m_Renderer->LastTiming();

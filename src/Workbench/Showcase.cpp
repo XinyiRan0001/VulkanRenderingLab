@@ -13,7 +13,7 @@ const std::array<ShowcasePreset,ShowcaseCount> Presets{{
     {"Rough reflections",
      "BRDF-weighted ray queries and geometry-guided filtering reconstruct reflections across panels with increasing roughness.",
      "assets/models/character/character.glb","Hello",true,true,false,0,0,14,{{
-         {"Guided reflection filtering","Pause animation and compare raw reflection noise with the filtered result on rough panels.","Filtering trades noise for spatial detail; moving reflection history is not reused.",ShowcaseTechnique::Denoising},
+         {"Guided reflection filtering","Pause animation and compare raw reflection noise with the filtered result on rough panels.","Filtering trades noise for spatial detail; motion history uses conservative rejection and can lose fine detail.",ShowcaseTechnique::Denoising},
          {"Reflection sampling budget","Compare one sample with eight samples per pixel. Inspect rough surfaces and the GPU main/trace cost.","Changing sample count is a quality/cost tradeoff, not an equivalent-image optimization.",ShowcaseTechnique::SampleBudget},
          {"Indirect contact shading","Compare SSAO around visible surface contacts while keeping reflection sampling unchanged.","AO affects indirect diffuse lighting, not the rough-reflection estimator.",ShowcaseTechnique::AmbientOcclusion}
      }}},

@@ -216,6 +216,11 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             else ImGui::TextWrapped("Preset buttons pin the same pose for comparison.");
             ImGui::TextWrapped("Raw selects the source image. Spatial and temporal/history passes still execute.");
             ImGui::Separator();
+            if(ImGui::Checkbox("Motion temporal history",&state.reflectionTemporal)){
+                context.SetReflectionReprojection(true);
+                context.SetReflectionTemporal(state.reflectionTemporal);
+            }
+            ImGui::TextWrapped("History feeds the filtered output. Unlock animation to inspect motion; reflected-hit changes reject old samples.");
             if(ImGui::Checkbox("Guided filtering",&state.denoising)) context.SetReflectionDenoise(state.denoising);
             ImGui::TextUnformatted("Reflection samples"); ImGui::SetNextItemWidth(-1);
             if (ImGui::SliderInt("##reflection-samples",&state.reflectionSamples,1,32)) context.ConfigureReflectionSampling(state.reflectionSamples);

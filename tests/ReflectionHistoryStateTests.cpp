@@ -15,6 +15,10 @@ int main(){
         key[88]=64;f=state.Prepare(key);Require(f.reset && f.previous==0,"Sampling change must clear history");state.Submit();
         for(int i=0;i<100;++i){state.Prepare(key);state.Submit();}
         Require(state.Frames()==64 && state.Prepare(key).previous==63,"History must cap with normalized 1/64 updates");
+        const auto phase=state.Current().phase;
+        state.Invalidate();f=state.Prepare(key);
+        Require(f.reset && f.previous==0 && f.phase==phase,"Explicit seek/camera reset must reject history without restarting samples");state.Submit();
+        Require(state.Prepare(key).previous==1,"Explicit reset must allow subsequent history reuse");
         auto invalid=key;invalid[0]=std::numeric_limits<float>::quiet_NaN();
         Require(state.Prepare(invalid).previous==0,"Non-finite state must reset");state.Submit();
         Require(state.Prepare(key).previous==0,"Non-finite predecessor must not be reused");

@@ -17,6 +17,9 @@ public:
     ~RoughReflectionFilter();
     void Update(const UniformBufferObject&,glm::vec4 pose,glm::ivec4 renderState);
     void SetTemporal(bool enabled){m_History.SetEnabled(enabled);}
+    void SetReprojection(bool enabled){m_Reprojection=enabled;}
+    bool Reprojection() const {return m_Reprojection;}
+    void ResetHistory(){m_History.Invalidate();}
     bool TemporalEnabled() const {return m_History.Enabled();}
     uint32_t HistoryFrames() const {return m_History.Frames();}
     void SetSamples(int samples);
@@ -28,6 +31,9 @@ public:
     bool HitGuidance() const {return m_HitGuidance;}
     void ReadCompleted();
     void MarkSubmitted(){
+        m_LastReprojection=m_PreparedReprojection;
+        m_LastPreviousViewProjection=m_PreviousViewProjection;
+        m_PreviousViewProjection=m_LastCamera.proj*m_LastCamera.view;
         m_LastTemporal=m_History.Current();m_History.Submit();m_Pending=bool(m_Readback);
         m_LastSamples=m_Samples;m_LastFurnace=m_Furnace;m_LastHitGuidance=m_HitGuidance;
     }
@@ -37,8 +43,10 @@ public:
 private:
     const LogicalDevice& m_Device;
     VkExtent2D m_Extent;
-    std::unique_ptr<Image> m_Raw,m_Ping,m_Filtered,m_HitGuide,m_Accumulated,m_HistoryImage;
+    std::unique_ptr<Image> m_Raw,m_Ping,m_Filtered,m_HitGuide,m_Accumulated,m_HistoryImage,m_Geometry,m_PreviousGeometry,m_PreviousHitGuide;
     std::unique_ptr<Buffer> m_Camera,m_Readback;
+    bool m_Reprojection=false,m_PreparedReprojection=false,m_LastReprojection=false;
+    glm::mat4 m_PreviousViewProjection{1},m_LastPreviousViewProjection{1};
     bool m_Pending=false,m_HitGuidance=true;
     int m_Samples=8,m_LastSamples=8;
     bool m_Furnace=false,m_LastFurnace=false,m_LastHitGuidance=true;
@@ -56,7 +64,7 @@ private:
     VkPipeline m_Temporal=VK_NULL_HANDLE;
     ReflectionHistoryState m_History;
     ReflectionHistoryState::Frame m_LastTemporal{};
-    std::vector<glm::vec4> m_PreviousMean;
+    std::vector<glm::vec4> m_PreviousMean,m_PreviousGeometryData,m_PreviousGuideData;
     void InitializeHistory(const PhysicalDevice&);
     void Release();
 };

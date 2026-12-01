@@ -124,7 +124,7 @@ The temporal-off optimization's nine image pairs matched exactly. Blur validatio
 
 The stylized mirror path uses inline fragment Ray Query, bounded reflections within reflections, alpha-aware hit acceptance, PBR hit shading and per-mirror Toon/cool-warm styles. Its cost belongs to the main interval; the separate rough-trace column cannot isolate ideal-mirror traversal.
 
-The rough path uses BRDF/PDF-weighted GGX sampling, reflection-hit/geometry-guided spatial filtering, and optional static-only temporal accumulation. Moving reflection history is not reused. Receiver Fresnel and finite-sample normalization/reference checks are documented in the [rendering notes](rendering-notes.md).
+The rough path uses BRDF/PDF-weighted GGX sampling, reflection-hit/geometry-guided spatial filtering, and optional static accumulation or receiver-reprojected short history with reflected-hit rejection. The latter tolerates camera/character motion on the demo's static floor receivers; it is not reflected-object motion tracking. See [implementation and validation](reflection-reprojection.md). Receiver Fresnel and finite-sample normalization/reference checks are documented in the [rendering notes](rendering-notes.md).
 
 The workbench adds Raw/Filtered × 1/8-sample presets, a pinned Hello reference pose, animation lock/unlock, and actual trace/spatial/temporal/whole-frame intervals. Repeating Raw/1 at the same reference view is RGB-identical in the validated scene region. Raw selects the original image; it does not stop spatial or temporal/history passes from executing.
 

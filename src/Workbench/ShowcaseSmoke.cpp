@@ -90,11 +90,21 @@ void ExerciseRoughReflectionSmokeFrame(VulkanContext& context,WorkbenchState& st
         if(!capture.empty()) context.CaptureNextFrame(capture+".rough-case"+std::to_string(frame/4)+".png");
     }
     if(frame==20) { state.halfAo=true; context.SetHalfAo(true); }
+    if(frame==21) {
+        context.SetReflectionReprojection(true);context.SetReflectionTemporal(true);
+        SetRoughComparisonPose(context,state,true);
+        if(context.GetRoughReflectionReport().temporal || state.reflectionTemporal)
+            throw std::runtime_error("Reapplying a pinned comparison must disable temporal history");
+    }
     if(frame==25 && (!context.HalfAo() || !state.roughPoseLocked))
         throw std::runtime_error("Pinned rough comparison did not survive renderer rebuilding");
-    if(frame==26) SetRoughComparisonPose(context,state,false);
-    if(frame==27 && (state.roughPoseLocked || !context.Playback()->playing))
-        throw std::runtime_error("Rough comparison animation did not resume");
+    if(frame==26) {
+        SetRoughComparisonPose(context,state,false);
+        context.SetReflectionReprojection(true);context.SetReflectionTemporal(true);
+    }
+    if(frame==27 && (state.roughPoseLocked || !context.Playback()->playing ||
+        !report.temporal || !report.reprojection || !state.reflectionTemporal))
+        throw std::runtime_error("Rough comparison animation/motion history did not resume");
     if(frame==30 && (state.roughPoseLocked || state.halfAo || report.temporal || !report.filtered || report.samples!=8 ||
         !context.Playback() || !context.Playback()->playing))
             throw std::runtime_error("Rough showcase reset failed");

@@ -94,6 +94,7 @@ public:
     void SetReflectionDenoise(bool enabled);
     void SetReflectionHitGuidance(bool enabled);
     void SetReflectionTemporal(bool enabled);
+    void SetReflectionReprojection(bool enabled);
     void ConfigureReflectionSampling(int samples,const std::string& dumpPath="",bool furnace=false);
     void ConfigureAo(float radius,float bias,int samples,bool planeAware=true);
     VkExtent2D Extent() const;

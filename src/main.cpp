@@ -137,7 +137,7 @@ int main(int argc, char **argv)
         int rayView=0;
         bool mirrorStyles=true, roughRayScene=false, reflectionDenoise=true, reflectionHitGuidance=true;
         int reflectionSamples=8;
-        bool reflectionReference=false, reflectionFurnace=false, reflectionTemporal=false, reflectionTemporalCycle=false;
+        bool reflectionReference=false, reflectionFurnace=false, reflectionTemporal=false, reflectionReprojection=false, reflectionTemporalCycle=false;
         std::string reflectionDump;
         float animationFrozen = -1;
         std::string benchmarkPath;
@@ -362,6 +362,11 @@ int main(int argc, char **argv)
             else if (option == "--show-bones")showBones=true;
             else if (option == "--animation" && i + 1 < argc)
                 animationName = argv[++i];
+            else if(option == "--reflection-temporal-mode" && i+1<argc){
+                std::string value=argv[++i];
+                if(value!="static" && value!="motion")throw std::runtime_error("Reflection temporal mode must be static|motion");
+                reflectionReprojection=value=="motion";
+            }
             else if (option == "--reflection-temporal-cycle-test")reflectionTemporalCycle=true;
             else if (option == "--reflection-temporal" && i+1<argc){std::string value=argv[++i];if(value!="on" && value!="off")throw std::runtime_error("Reflection temporal must be on|off");reflectionTemporal=value=="on";}
             else if (option == "--reflection-furnace")reflectionFurnace=true;
@@ -488,7 +493,7 @@ int main(int argc, char **argv)
                 throw std::runtime_error(
                     "Usage: VulkanRenderingLab [--workbench | --no-workbench] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
                     "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
-                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
+                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
                     "[--leg-ik left|right|both|walk|control] [--leg-ik-cycle-test] [--walk-controls-test] [--character-control-test] [--pose-panel-test] [--show-bones] [--animation name] [--animation-time seconds] [--skinning linear|dual-quaternion] "
                     "[--skinning-normals surface|transformed] "
@@ -658,7 +663,7 @@ int main(int argc, char **argv)
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
                                                           aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide,splitRayBlas,deviceLocalRayTriangles,deviceLocalSkinningOutput,deviceLocalSkinningInput,deviceLocalSkinningDelta);
-            if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionTemporal(reflectionTemporal);}
+            if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionReprojection(reflectionReprojection);result->SetReflectionTemporal(reflectionTemporal);}
             if (!animatedPath.empty())
             {
                 if(legIkSide.empty())result->SetAnimationClip(animationName);
