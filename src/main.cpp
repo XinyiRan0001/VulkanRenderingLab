@@ -1,3 +1,5 @@
+#include "Workbench/Workbench.h"
+#include "Workbench/ShowcaseSmoke.h"
 #include "Core/AnimationRig.h"
 #include "Core/AoMotionScene.h"
 #include "Core/VulkanContext.h"
@@ -97,6 +99,9 @@ int main(int argc, char **argv)
             }
             return 0;
         }
+        bool workbench = argc == 1;
+        auto workbenchState = std::make_shared<WorkbenchState>();
+        bool workbenchSmoke = false;
         bool renderdocCapture = false;
         bool aoCycleTest = false;
         bool aoResolutionCycle = false;
@@ -158,7 +163,10 @@ int main(int argc, char **argv)
         for (int i = 1; i < argc; ++i)
         {
             const std::string option = argv[i];
-            if (option == "--ao-resolution-cycle-test")
+            if (option == "--workbench") workbench = true;
+            else if (option == "--workbench-smoke-test") { workbench=true; workbenchSmoke=true; }
+            else if (option == "--no-workbench") workbench = false;
+            else if (option == "--ao-resolution-cycle-test")
                 aoResolutionCycle = true;
             else if (option == "--ao-motion-scene")
             {
@@ -476,7 +484,7 @@ int main(int argc, char **argv)
             }
             else
                 throw std::runtime_error(
-                    "Usage: VulkanRenderingLab [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
+                    "Usage: VulkanRenderingLab [--workbench | --no-workbench] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
                     "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
                     "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
@@ -502,6 +510,32 @@ int main(int argc, char **argv)
                     "[--capture-every-frame] [--camera-sweep-start-at frame] [--camera-sweep-stop-at frame] "
                     "[--camera-distance value] [--target-offset-x value] [--material-view 0..5] "
                     "[--lighting-view 0..3] [--environment-degrees angle]");
+        }
+        auto selectShowcase = [&](int scene) {
+            const auto& preset=SelectShowcase(*workbenchState,scene);
+            scenePath.clear(); legIkSide.clear();
+            animatedPath=preset.asset; animationName=preset.animation; animationFrozen=-1;
+            rayScene=preset.rayQuery; roughRayScene=preset.roughReflections;
+            mixedScene=occlusionScene=preset.mixedGeometry; stressCount=preset.instances;
+            prepassMode=workbenchState->ao?7:0; temporalAo=workbenchState->temporalAo;
+            halfAo=workbenchState->halfAo; animationPanel=false;
+            aoSamples=workbenchState->aoSamples; aoRadius=workbenchState->radius; aoBias=workbenchState->bias; aoHistoryView=0;
+            shadowMode=workbenchState->shadow; paused=true; yaw=preset.yaw; pitch=preset.pitch;
+            yawSpecified=pitchSpecified=true; rayEnabled=workbenchState->reflections; mirrorStyles=workbenchState->styles;
+            reflectionDenoise=workbenchState->denoising; reflectionSamples=workbenchState->reflectionSamples;
+            hiZInspector=false; culling=true; occlusion=true;
+        };
+        if (workbench) {
+            if (!rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() ||
+                verifyRay || verifyPrepass || verifyCulling || !legIkSide.empty() ||
+                aoCycleTest || temporalCycle || aoResolutionCycle || rayCycle || reflectionTemporalCycle)
+                throw std::runtime_error("Workbench uses curated showcases. Use --no-workbench for automated diagnostics and benchmarks.");
+            selectShowcase(0);
+            bool explicitWidth=false, explicitHeight=false;
+            for(int i=1;i<argc;++i) { explicitWidth|=std::string(argv[i])=="--width"; explicitHeight|=std::string(argv[i])=="--height"; }
+            if(!explicitWidth) width=1600;
+            if(!explicitHeight) height=900;
+            if(workbenchSmoke && !frameLimit) frameLimit=32;
         }
         if (!aoTimingPath.empty())
         {
@@ -612,7 +646,8 @@ int main(int argc, char **argv)
             throw std::runtime_error("--animation-controls-test requires --animated-scene and --frames >=13");
         if (!animatedPath.empty() && !rayScene && !yawSpecified)
             yaw = legIkSide.empty()?90.f:legIkSide=="right"?45.f:135.f;
-        Window window(width, height, "Vulkan Rendering Lab");
+        Window window(width, height, workbench?"Vulkan Rendering Lab | Renderer Workbench":"Vulkan Rendering Lab");
+        if(workbench)glfwSetWindowSizeLimits(window.GetHandle(),1000,640,GLFW_DONT_CARE,GLFW_DONT_CARE);
         auto createContext = [&]() {
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
@@ -642,6 +677,8 @@ int main(int argc, char **argv)
             result->ConfigureHiZInspector(hiZInspector, inspectInstance, inspectMip, inspectGroup);
             if (cullingObserver)
                 result->StartCullingObserver();
+            if(workbench) result->EnableWorkbench(workbenchState);
+            if(workbenchSmoke && result->Playback()) { result->SetAnimationTime(.5f); result->Playback()->playing=false; }
             return result;
         };
         if (!rayTimingPath.empty()) {
@@ -708,6 +745,18 @@ int main(int argc, char **argv)
             lastFrameTime = currentFrameTime;
 
             window.PollEvents();
+
+            if(workbench) {
+                if(workbenchSmoke) QueueShowcaseSmokeRequest(*workbenchState,frames);
+                if(workbenchState->requestedScene>=0) {
+                    const int scene=workbenchState->requestedScene;
+                    context->FinishDiagnostics(); context.reset();
+                    selectShowcase(scene); context=createContext();
+                    std::cout << "[Workbench] Showcase: " << Workbench::SceneName(scene) << std::endl;
+                    lastFrameTime=glfwGetTime();
+                }
+                if(workbenchSmoke) ExerciseShowcaseSmokeFrame(*context,*workbenchState,frames,capturePath);
+            }
 
             if (aoResolutionCycle)
                 context->SetHalfAo(frames >= 2 && frames < 4 ? !initialHalfAo : initialHalfAo);
@@ -845,7 +894,7 @@ int main(int argc, char **argv)
             if(animationControlsTest){const auto& c=*context->Playback();std::ostringstream state;state<<std::setprecision(10)<<"[Animation Controls] frame="<<frames<<" clip="<<c.clip<<" time="<<c.time<<" speed="<<c.speed<<" playing="<<c.playing<<" dual="<<c.dual<<" surface="<<c.surface<<" panel="<<c.visible<<'\n';std::cout<<state.str();}
             context->UpdateUniformBuffer();
             context->DrawFrame();
-            context->UpdateWindowTitle(deltaTime);
+            if(!workbench) context->UpdateWindowTitle(deltaTime);
             ++frames;
             if (resizeAfter && frames == resizeAfter)
                 glfwSetWindowSize(window.GetHandle(), resizeWidth, resizeHeight);

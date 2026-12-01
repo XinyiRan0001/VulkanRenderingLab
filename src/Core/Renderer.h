@@ -9,6 +9,8 @@
 #include <vector>
 #include <fstream>
 
+class Workbench;
+
 class Renderer
 {
 public:
@@ -22,6 +24,9 @@ public:
     Renderer& operator=(const Renderer&) = delete;
 
     bool DrawFrame();
+    void SetWorkbench(Workbench* ui) { m_Workbench = ui; }
+    const CommandManager::GpuTimingResult& LastTiming() const { return m_LastTiming; }
+    bool HasTiming() const { return m_TimingValid; }
     bool NeedsRebuild() const { return m_NeedsRebuild; }
     void CaptureNextFrame(const std::string& path) { m_CapturePath = path; }
     void WaitForFrame() const;
@@ -41,6 +46,9 @@ private:
 
     std::string m_CapturePath;
     bool m_HasSubmittedFrame = false;
+    Workbench* m_Workbench = nullptr;
+    CommandManager::GpuTimingResult m_LastTiming{};
+    bool m_TimingValid = false;
     std::ofstream m_AoTimingFile;
     bool m_RayTiming = false;
     int m_AoTimingSeen=0,m_AoTimingWarmup=0,m_AoTimingExpected=0,m_AoTimingWritten=0;

@@ -48,6 +48,8 @@ class LegIK;
 class CharacterLocomotion;
 class GraphicsPipeline;
 class AnimationPanel;
+class Workbench;
+struct WorkbenchState;
 class RayQueryReflections;
 class RoughReflectionFilter;
 class Buffer;
@@ -106,6 +108,9 @@ public:
     VulkanContext& operator=(const VulkanContext&) = delete;
 
     VkSurfaceKHR GetSurface() const { return m_Surface; }
+    void EnableWorkbench(std::shared_ptr<WorkbenchState>);
+    void ResetWorkbenchCamera();
+    void SetWorkbenchShadow(int mode) { m_ShadowMode=mode; }
     void DrawFrame();
     void UpdateWindowTitle(double deltaTime);
     void ToggleSkybox();
@@ -121,6 +126,8 @@ public:
     void SetInspection(int materialView, int lightingView, float environmentDegrees);
 
 private:
+    std::unique_ptr<Workbench> m_Workbench;
+    std::shared_ptr<WorkbenchState> m_WorkbenchState;
     std::unique_ptr<AnimationRig> m_AnimationRig;
     std::unique_ptr<GpuSkinning> m_Skinning;
     std::unique_ptr<AnimationPanel> m_AnimationPanel;

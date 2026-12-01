@@ -1,3 +1,4 @@
+#include "../Workbench/Workbench.h"
 #include "Renderer.h"
 
 #include <iomanip>
@@ -96,6 +97,7 @@ bool Renderer::DrawFrame()
 
         if (m_CommandManager.GetGpuTimingResult(timing))
         {
+            m_LastTiming=timing; m_TimingValid=true;
             if(m_AoTimingFile.is_open() && ++m_AoTimingSeen>m_AoTimingWarmup && m_AoTimingWritten<m_AoTimingExpected) {
                 if (!m_RayTiming) m_AoTimingFile<<std::setprecision(10)<<m_AoTimingWritten<<','<<timing.skinningMs<<','<<timing.prepassMs<<','<<timing.ssaoMs<<','<<timing.blurMs<<','<<timing.resolveMs<<','<<timing.temporalMs<<','<<timing.mainPassMs<<','<<timing.totalGpuMs<<'\n';
                 if (m_RayTiming) {
@@ -360,9 +362,11 @@ bool Renderer::DrawFrame()
     submitInfo.pWaitDstStageMask =
         waitStages;
 
-    submitInfo.commandBufferCount = 1;
+    VkCommandBuffer submittedCommands[] = {commandBuffer, VK_NULL_HANDLE};
+    if(m_Workbench) submittedCommands[1]=m_Workbench->Record(imageIndex);
+    submitInfo.commandBufferCount = m_Workbench ? 2u : 1u;
     submitInfo.pCommandBuffers =
-        &commandBuffer;
+        submittedCommands;
 
     VkSemaphore signalSemaphores[] =
     {

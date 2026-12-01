@@ -1,3 +1,4 @@
+#include "../Workbench/Workbench.h"
 #include "CharacterLocomotion.h"
 #include "LegIK.h"
 #include "RoughReflectionFilter.h"
@@ -1370,6 +1371,8 @@ void VulkanContext::SetupCameraControls()
                 return;
             }
 
+            if(context->m_Workbench && context->m_Workbench->CapturesMouse()) { context->m_IsDragging=false; return; }
+
             if (button == GLFW_MOUSE_BUTTON_LEFT)
             {
                 double x,y;glfwGetCursorPos(window,&x,&y);
@@ -1405,6 +1408,7 @@ void VulkanContext::SetupCameraControls()
                     glfwGetWindowUserPointer(window)
                     );
 
+            if(context && context->m_Workbench && context->m_Workbench->CapturesMouse()) { context->m_IsDragging=false; return; }
             if(context && context->m_CharacterControl && context->m_PoseControls.dragging>=0){context->AnimationPointer(mouseX,mouseY,GLFW_REPEAT);return;}
             if(context && context->m_AnimationControls.scrubbing){context->AnimationPointer(mouseX,mouseY,GLFW_REPEAT);return;}
             if (context == nullptr || context->m_AoTimingActive ||
@@ -1455,6 +1459,7 @@ void VulkanContext::SetupCameraControls()
                 return;
             }
 
+            if(context->m_Workbench && context->m_Workbench->CapturesMouse()) return;
             if(context->m_CharacterControl){
                 double x,y;glfwGetCursorPos(window,&x,&y);int w,h;glfwGetWindowSize(window,&w,&h);
                 const float s=PoseControls::Scale(w,h);
@@ -1491,6 +1496,15 @@ void VulkanContext::SetupCameraControls()
                 return;
             }
 
+            if(context->m_Workbench && context->m_Workbench->CapturesKeyboard()) return;
+            if(context->m_Workbench) {
+                if(action==GLFW_PRESS) {
+                    if(key==GLFW_KEY_R) context->ResetWorkbenchCamera();
+                    if(key==GLFW_KEY_SPACE && context->Playback()) context->Playback()->playing=!context->Playback()->playing;
+                    if(key==GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(window,GLFW_TRUE);
+                }
+                return;
+            }
             if(context->m_CharacterControl){
                 if(key==GLFW_KEY_LEFT || key==GLFW_KEY_RIGHT || key==GLFW_KEY_UP || key==GLFW_KEY_DOWN)return;
                 if(action==GLFW_PRESS && key==GLFW_KEY_F8){context->m_PoseControls.visible=!context->m_PoseControls.visible;context->m_PoseControls.dragging=-1;return;}
@@ -3097,6 +3111,7 @@ VulkanContext::~VulkanContext()
 {
     // The last submitted frame may still reference every resource below.
     if (m_LogicalDevice) vkDeviceWaitIdle(m_LogicalDevice->GetHandle());
+    m_Workbench.reset();
     m_Renderer.reset();
     m_CommandManager.reset();
     m_LegIkOverlay.reset();
@@ -3708,11 +3723,11 @@ void VulkanContext::UpdateUniformBuffer()
     // Main camera projection
     // =========================================================
 
-    const float aspect =
-        m_Swapchain->GetExtent().width /
-        static_cast<float>(
-            m_Swapchain->GetExtent().height
-            );
+    int windowWidth=0,windowHeight=0;
+    glfwGetWindowSize(m_Window.GetHandle(),&windowWidth,&windowHeight);
+    const auto workbenchViewport=Workbench::Viewport(windowWidth,windowHeight);
+    const float aspect = m_Workbench ? workbenchViewport.z/workbenchViewport.w :
+        float(m_Swapchain->GetExtent().width)/m_Swapchain->GetExtent().height;
 
     ubo.proj = glm::perspective(
         glm::radians(45.0f),
@@ -3722,6 +3737,17 @@ void VulkanContext::UpdateUniformBuffer()
     );
 
     ubo.proj[1][1] *= -1.0f;
+    if(m_Workbench) {
+        // Frame the scene inside the workbench's visible region. The same
+        // projection feeds raster, depth reconstruction, motion and ray queries.
+        glm::mat4 frame(1);
+        frame[0][0]=workbenchViewport.z/windowWidth;
+        frame[1][1]=workbenchViewport.w/windowHeight;
+        frame[3][0]=(2*workbenchViewport.x+workbenchViewport.z)/windowWidth-1;
+        frame[3][1]=(2*workbenchViewport.y+workbenchViewport.w)/windowHeight-1;
+        ubo.proj=frame*ubo.proj;
+    }
+
 
     // =========================================================
     // Shadow mode
@@ -3959,6 +3985,11 @@ void VulkanContext::ToggleSkybox()
 
 void VulkanContext::DrawFrame()
 {
+    if(m_Workbench) {
+        m_Renderer->WaitForFrame();
+        m_Workbench->Build(*this,m_Renderer->LastTiming(),m_Renderer->HasTiming());
+        if(m_AoRebuild) return;
+    }
     if(!m_Renderer->DrawFrame()) return;
     if(m_RoughFilter)m_RoughFilter->MarkSubmitted();
     if(m_Skinning)m_Skinning->MarkSubmitted();
@@ -4356,4 +4387,22 @@ void VulkanContext::StartRayTiming(const std::string& path, int warmup, int samp
         << " shadow=" << m_ShadowMode << " roughReflections=" << bool(m_RoughFilter);
     m_Renderer->StartAoTiming(path, warmup, samples, metadata.str(), true);
     m_AoTimingActive = true;
+}
+
+void VulkanContext::EnableWorkbench(std::shared_ptr<WorkbenchState> state) {
+    m_Renderer->WaitForFrame();
+    m_WorkbenchState=std::move(state);
+    m_AnimationControls.visible=false;
+    m_Workbench=std::make_unique<Workbench>(m_Window.GetHandle(),m_Instance,*m_PhysicalDevice,
+        *m_LogicalDevice,*m_Swapchain,m_WorkbenchState);
+    m_Renderer->SetWorkbench(m_Workbench.get());
+    m_Renderer->SetQuiet(true);
+}
+void VulkanContext::ResetWorkbenchCamera() {
+    const auto& preset=GetShowcase(m_WorkbenchState?m_WorkbenchState->scene:0);
+    m_CameraYaw=glm::radians(preset.yaw);
+    m_CameraPitch=glm::radians(preset.pitch);
+    m_CameraDistance=m_DefaultCameraDistance;
+    ResetMotionHistory();
+    m_IsDragging=false;
 }

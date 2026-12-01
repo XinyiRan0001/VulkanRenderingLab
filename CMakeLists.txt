@@ -11,8 +11,21 @@ find_package(glm CONFIG REQUIRED)
 find_package(tinyobjloader CONFIG REQUIRED)
 find_path(STB_INCLUDE_DIRS "stb_image.h" REQUIRED)
 
+# Pinned Dear ImGui 1.92.8, including its GLFW and Vulkan backends.
+add_library(renderer_ui STATIC
+    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
+    third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
+    third_party/imgui/backends/imgui_impl_glfw.cpp
+    third_party/imgui/backends/imgui_impl_vulkan.cpp)
+target_include_directories(renderer_ui PUBLIC third_party/imgui third_party/imgui/backends)
+target_link_libraries(renderer_ui PUBLIC Vulkan::Vulkan glfw)
+
 add_executable(VulkanRenderingLab
     src/main.cpp
+    src/Workbench/Workbench.cpp
+    src/Workbench/Showcase.cpp
+    src/Workbench/ShowcaseController.cpp
+    src/Workbench/ShowcaseSmoke.cpp
     src/Core/GLTFLoader.cpp
     src/Core/Cgltf.cpp
     src/Core/LegIK.cpp
@@ -127,6 +140,7 @@ add_executable(VulkanRenderingLab
 
 target_link_libraries(VulkanRenderingLab
     PRIVATE
+    renderer_ui
         Vulkan::Vulkan
         glfw
         glm::glm
@@ -295,4 +309,9 @@ if(BUILD_TESTING)
     add_executable(PoseControlsTests tests/PoseControlsTests.cpp)
     target_include_directories(PoseControlsTests PRIVATE src/Core)
     add_test(NAME PoseControlsTests COMMAND PoseControlsTests "${CMAKE_BINARY_DIR}/pose-controls-test.cfg")
+endif()
+if(BUILD_TESTING)
+    add_executable(ShowcaseTests tests/ShowcaseTests.cpp src/Workbench/Showcase.cpp)
+    target_include_directories(ShowcaseTests PRIVATE src)
+    add_test(NAME ShowcaseTests COMMAND ShowcaseTests)
 endif()
