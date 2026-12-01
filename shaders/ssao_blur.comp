@@ -14,30 +14,50 @@ ivec2 guideAt(ivec2 p) {
     uint i=texelFetch(guideMap,p,0).r;
     return ivec2(int(i)%v.settings.y,int(i)/v.settings.y);
 }
-vec3 positionAt(ivec2 p) {
-    p=guideAt(p);
-    float d=texelFetch(depthTexture,p,0).r;
-    vec2 uv=(vec2(p)+.5)/vec2(v.settings.yz);
-    vec4 view=v.inverseProjection*vec4(uv*2-1,d,1);
-    return view.xyz/view.w;
-}
+// An 8x8 output group shares its 12x12 footprint, including the two-pixel halo.
+// Every invocation loads and reaches the barrier, including NPOT edge lanes.
+shared vec4 tileNormal[144];
+shared vec4 tilePositionAo[144];
 void main() {
-    ivec2 p=ivec2(gl_GlobalInvocationID.xy), size=v.aoSettings.xy;
+    ivec2 size=v.aoSettings.xy;
+    ivec2 origin=ivec2(gl_WorkGroupID.xy)*8-ivec2(2);
+    for(uint i=gl_LocalInvocationIndex;i<144u;i+=64u) {
+        ivec2 q=origin+ivec2(int(i)%12,int(i)/12);
+        vec4 normal=vec4(0), positionAo=vec4(0);
+        if(all(greaterThanEqual(q,ivec2(0))) && all(lessThan(q,size))) {
+            ivec2 guide=guideAt(q);
+            normal=texelFetch(normalTexture,guide,0);
+            if(normal.a>0) {
+                normal.xyz=normalize(normal.xyz);
+                float d=texelFetch(depthTexture,guide,0).r;
+                vec2 uv=(vec2(guide)+.5)/vec2(v.settings.yz);
+                vec4 view=v.inverseProjection*vec4(uv*2-1,d,1);
+                positionAo=vec4(view.xyz/view.w,texelFetch(rawAo,q,0).r);
+            }
+        }
+        tileNormal[i]=normal;
+        tilePositionAo[i]=positionAo;
+    }
+    barrier();
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
     if(any(greaterThanEqual(p,size))) return;
-    vec4 center=texelFetch(normalTexture,guideAt(p),0);
+    ivec2 local=ivec2(gl_LocalInvocationID.xy)+ivec2(2);
+    int centerIndex=local.y*12+local.x;
+    vec4 center=tileNormal[centerIndex];
     if(center.a<=0) { imageStore(blurredAo,p,vec4(1));return; }
-    vec3 n=normalize(center.xyz);
-    vec3 position=positionAt(p);
+    vec3 n=center.xyz;
+    vec3 position=tilePositionAo[centerIndex].xyz;
     float sum=0, weights=0;
     // World/view-distance sigma; independent of near/far projection nonlinearity.
     float sigma=max(.002,v.parameters.y*.1);
     for(int y=-2;y<=2;++y) for(int x=-2;x<=2;++x) {
         ivec2 q=p+ivec2(x,y);
         if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,size))) continue;
-        vec4 neighbor=texelFetch(normalTexture,guideAt(q),0);
+        int index=(local.y+y)*12+local.x+x;
+        vec4 neighbor=tileNormal[index];
         if(neighbor.a<=0) continue;
-        vec3 delta=positionAt(q)-position;
-        vec3 neighborNormal=normalize(neighbor.xyz);
+        vec3 delta=tilePositionAo[index].xyz-position;
+        vec3 neighborNormal=neighbor.xyz;
         bool planeAware=v.parameters.w>.5;
         if(planeAware && length(delta)>v.parameters.y) continue;
         // Same sloped surface can have large camera-Z differences. Compare both
@@ -47,7 +67,7 @@ void main() {
         float depth=exp(-.5*dz*dz/(sigma*sigma));
         float normal=pow(max(dot(n,neighborNormal),0),32);
         float w=spatial*depth*normal;
-        sum+=texelFetch(rawAo,q,0).r*w;weights+=w;
+        sum+=tilePositionAo[index].w*w;weights+=w;
     }
     // The center always has unit weight, including at screen/geometry boundaries.
     imageStore(blurredAo,p,vec4(clamp(sum/weights,0,1)));

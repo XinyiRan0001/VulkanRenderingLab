@@ -378,3 +378,11 @@ With temporal blending off, ordinary rendering now copies resolved R32F AO into 
 Three runs per version, totaling 6000 measured frames, reduce mean temporal-region time from 0.4145 to 0.0169 ms and mean GPU total from 2.5153 to 2.1302 ms (15.3%). The optimized first run has elevated tail latency, and pooled P95 increases slightly from 2.5766 to 2.5921 ms. Version order was sequential and clocks were unlocked. This result supports a mean improvement in this workload.
 
 Nine baseline/optimized image pairs are exactly RGB-identical: full-resolution and odd-sized half-resolution AO, a temporal switch cycle, and six animated frames with varying sampling. Diagnostic history reset, disabled history preview, AO resource rebuilding and resize runs pass synchronization validation. Release build and all 17 CTest targets pass. See the [implementation analysis, validation evidence and archived timings](data/temporal-bypass/README.md).
+
+## Shared-tile AO blur, 2026-12-01
+
+AO blur now loads a 12 x 12 halo footprint per 8 x 8 output group into 4608 bytes of shared memory, reusing normal normalization, view-position reconstruction and source image reads. The 5 x 5 filter, weight formulas and tap accumulation order remain unchanged. All invocations reach the shared-memory barrier before edge/background returns, including odd-sized half-resolution workgroups.
+
+Three interleaved pairs of 1000 measured frames/version reduce mean blur from 0.4020 to 0.3037 ms (24.4%) and mean GPU total from 2.1337 to 2.0545 ms (3.7%). Pooled P95 is essentially unchanged (2.2779 versus 2.2792 ms), and the third pair shows substantial variation. Earlier sequential exploratory captures are retained separately in the [report and 12000-frame dataset](data/ao-blur-tile/README.md).
+
+Twenty-three of 24 animated image pairs are exactly RGB-identical. One half-resolution frame has one pixel differ by one 8-bit level. Optimized full/half CPU-reference samples have maximum blur error 1.79e-7. Full/half, depth-weight mode and temporal-enabled validation runs pass synchronization checks, shader compilation succeeds, and all 17 Release CTest targets pass.
