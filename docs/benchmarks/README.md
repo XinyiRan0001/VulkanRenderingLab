@@ -1,5 +1,7 @@
 # Culling benchmark sample
 
+For BLAS/TLAS, Ray Query, GPU memory placement, full-frame profiling and AO studies, start with the [renderer systems overview](../renderer-overview.md) and [detailed experiment report](ray-reflections.md). This page preserves the older culling workload described below.
+
 One local run on NVIDIA GeForce RTX 4050 Laptop GPU, 1280 x 720, Release build.
 Driver version is stored as the raw Vulkan vendor-specific integer in the CSV.
 Three instance counts, three fixed views (yaw 0 / 35 / 90 degrees), pitch 25

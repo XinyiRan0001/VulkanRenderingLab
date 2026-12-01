@@ -1,5 +1,7 @@
 # Ray Query reflection timing
 
+This is a dated experiment log. Descriptions and future-work notes inside earlier experiments refer to their captured version. The [systems overview](../renderer-overview.md) consolidates current defaults, all later AO optimizations and workbench features; [README](../../README.md) summarizes selected results.
+
 The committed [measurement archive](data/ray-reflections/README.md) contains the complete raw captures, arguments, process logs and regenerated summaries behind this report. Build paths below identify the original local run locations.
 
 Run from the repository root after a Release build.

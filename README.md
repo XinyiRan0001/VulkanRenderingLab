@@ -1,6 +1,6 @@
 # Vulkan Rendering Lab
 
-A C++17 / Vulkan real-time renderer exploring **animated ray-traced reflections, stylized mirror shading, and GPU-driven rendering**.
+A C++17 / Vulkan rendering workbench combining **GPU-skinned Ray Query reflections, physically based rendering, GPU-driven visibility, and reproducible GPU performance analysis**.
 
 The showcase combines a PBR character with Toon and cool/warm mirrors. Both mirrors reflect the same GPU-skinned animation, including reflections of each other. Each mirror retains its own style along the reflection path, while the character in the main view keeps its original materials.
 
@@ -22,16 +22,20 @@ See the [workbench guide](docs/workbench.md) for layout, controls and architectu
 
 ## Rendering highlights
 
-- **Dynamic ray-traced mirrors.** Inline Ray Query traces animated scene geometry, including objects outside the camera view. GPU skinning feeds BLAS/TLAS updates every frame. Alpha-aware intersections preserve the character's cutout details.
+- **Dynamic ray-traced mirrors.** Inline Ray Query traces animated scene geometry, including objects outside the camera view. GPU skinning feeds dynamic triangle gathering and BLAS/TLAS updates. Combined and static/dynamic split-BLAS paths support controlled update/traversal comparisons. Alpha-aware intersections preserve the character's cutout details.
 - **Stylized reflections within reflections.** A bounded mirror path supports Toon and cool/warm shading. Styles compose from the innermost mirror outwards; environment filtering preserves sky detail. A runtime toggle compares the result with PBR.
-- **Temporal SSAO.** Normal/depth prepass, half-resolution sampling, geometry-guided filtering and upsampling, motion reprojection, and history rejection address contact shading and temporal stability. AO affects indirect diffuse lighting.
-- **GPU-driven visibility.** Compute frustum and current-frame Hi-Z culling compact visible IDs and populate indexed indirect commands across multiple mesh/material groups. Diagnostic views expose depth mips and per-object decisions.
+- **AO rendering and optimization.** Normal/depth prepass, full/half-resolution SSAO, motion reprojection and history rejection provide contact shading. A temporal-off copy path, shared-tile bilateral blur and earlier zero-contribution rejection reduce unnecessary work, with CPU references and image comparisons.
+- **GPU-driven visibility with inspection.** Compute frustum and current-frame Hi-Z tests compact instance IDs into indexed indirect commands. The workbench exposes completed GPU counts, per-group statistics, selected-object queries and raw-depth/mip previews.
+- **Explicit GPU resource policies.** Staging-backed device-local triangle, deformed-output, original-input and morph/adjacency buffers retain host-visible reference paths. Synchronization and CPU/GPU checks cover deformation, motion, AS updates and ray hits.
+- **Full-frame profiling.** Fourteen top-level timestamp regions, nested gather/BLAS/TLAS timings, CSV capture and interval-coverage plots connect bottleneck diagnosis to measured changes. Archived evidence contains 84 complete captures and 84000 measured frames.
 - **PBR and rendering infrastructure.** glTF asset loading, GPU skeletal deformation, GGX shading, HDR image-based lighting, hard/PCF/PCSS shadows, and per-pass GPU timestamps provide the underlying renderer.
 
 <details>
 <summary>More rendering examples</summary>
 
 **Rough ray-traced reflections**
+
+The workbench includes four fixed-pose raw/filtered and 1/8-sample comparisons with per-stage GPU timings. See the [comparison guide](docs/workbench.md#rough-reflection-comparisons).
 
 ![Three floor panels with increasing reflection roughness](docs/images/rough-reflections.png)
 
@@ -45,9 +49,29 @@ See the [workbench guide](docs/workbench.md) for layout, controls and architectu
 
 </details>
 
+## BLAS/TLAS updates and Ray Query performance analysis
+
+The profiling work follows the full deformation-to-rendering path: reflection on/off, stationary-pose AS reuse, dynamic-only gather, combined/split BLAS, and four independently controlled GPU buffer placements. Whole-frame profiling then motivated AO-chain isolation and targeted temporal/blur/SSAO changes.
+
+Selected results on an RTX 4050 Laptop GPU, Release, 1280 x 720:
+
+| Separate experiment | Phase mean before → after | Whole-frame mean before → after |
+| --- | --- | --- |
+| Dynamic-only gather | Gather 1.351 → 0.645 ms | 5.630 → 4.840 ms |
+| Device-local morph/adjacency input | Skinning 0.745 → 0.0614 ms | 3.152 → 2.494 ms |
+| Temporal AO disabled-path copy | Temporal region 0.4145 → 0.0169 ms | 2.5153 → 2.1302 ms |
+| Shared-tile AO blur | Blur 0.4020 → 0.3037 ms | 2.1337 → 2.0545 ms |
+
+Each row has its own reference configuration and repeated captures. Percentages are not cumulative. Clocks/power were unlocked; intervals include dependencies and exclude CPU/presentation. Lower phase cost does not always improve the full frame: split BLAS reduced update time but had no stable whole-frame benefit, so combined BLAS remains the default. SSAO early rejection likewise produced only a small phase improvement. Tail-latency limitations and image differences are recorded in the reports.
+
+- [Complete systems overview: implementation, all experiment groups and current defaults](docs/renderer-overview.md)
+- [Detailed BLAS/TLAS, Ray Query, memory and AO experiment report](docs/benchmarks/ray-reflections.md)
+- [Original eight-study raw measurement archive](docs/benchmarks/data/ray-reflections/README.md), with later phase/AO archives linked from the overview
+- [Workbench demonstrations, fixed-pose reflection comparisons and validation tools](docs/workbench.md)
+
 ## Build and run
 
-Developed on Windows with Visual Studio 2022 and an NVIDIA RTX 4050 Laptop GPU. Requires **CMake 3.25+**, a **Vulkan SDK with `glslc`**, and GLFW, GLM, tinyobjloader and stb. The ray-tracing showcase additionally requires acceleration structures, buffer device address and Ray Query support; the ordinary raster demos do not enable ray-tracing features.
+Developed on Windows with Visual Studio 2022 and an NVIDIA RTX 4050 Laptop GPU. Requires **CMake 3.25+**, a **Vulkan SDK with `glslc`**, and GLFW, GLM, tinyobjloader and stb. The default workbench and ray-tracing scenes require acceleration structures, buffer device address and Ray Query support. Use `--no-workbench` for the ordinary raster entry point, which does not enable ray-tracing features. Dear ImGui and its GLFW/Vulkan backends are vendored with their license; no separate UI package installation is needed.
 
 With an existing vcpkg installation and `VCPKG_ROOT` set, run in PowerShell:
 
@@ -67,25 +91,28 @@ Run from the repository root so asset and shader paths resolve:
 .\build\Release\VulkanRenderingLab.exe --ray-query-scene --animated-scene assets/models/character/character.glb --animation Hello --paused
 
 # Raster material and shadow lab
-.\build\Release\VulkanRenderingLab.exe
+.\build\Release\VulkanRenderingLab.exe --no-workbench
 ```
 
-In the mirror showcase: **F9** toggles stylized/PBR reflections, **F10** cycles ray diagnostics, **F11** toggles ray reflections, **Enter** pauses the character, and **F12** hides its playback panel. `--paused` freezes the light, independently of character playback.
+In the command-line mirror showcase (outside the workbench): **F9** toggles stylized/PBR reflections, **F10** cycles ray diagnostics, **F11** toggles ray reflections, **Enter** pauses the character, and **F12** hides its playback panel. `--paused` freezes the light, independently of character playback.
 
 ## Validation and measurement
 
-Seventeen CTest targets cover asset loading, animation, inverse kinematics, character control, posture editing, visibility and rendering math. GPU verification tools compare deformed vertices and ray intersections against CPU references, check prepass consistency, and exercise playback and resource rebuilds with Vulkan synchronization validation.
+Nineteen CTest targets cover asset loading, animation, inverse kinematics, character control, posture editing, visibility/rendering math, reflection history, showcase state and visibility counter partitions. GPU verification tools compare deformed vertices and ray intersections against CPU references, check prepass consistency, and exercise playback and resource rebuilds with Vulkan synchronization validation.
 
 ```powershell
 ctest --test-dir build -C Release --output-on-failure
 .\tools\verify-mirror-styles.ps1
 .\tools\verify-ray-character.ps1
+.\tools\verify-workbench.ps1
+.\tools\verify-visibility-workbench.ps1
+.\tools\verify-rough-workbench.ps1
 ```
 
-GPU timestamps separate skinning, acceleration-structure updates and rendering work. Diagnostic readbacks are for correctness, not performance measurement. [Recorded culling measurements](docs/benchmarks/README.md) describe a specific older workload; they are not performance results for the animated mirror showcase.
+GPU timestamps separate skinning, gather, BLAS/TLAS, AO, reflection and main rendering work. Repeated captures use warmup frames, fixed-step animation, frozen lighting and recorded arguments; manifests preserve raw-data checksums. Diagnostic readbacks are for correctness, not performance measurement. [Recorded culling measurements](docs/benchmarks/README.md) describe a specific older workload; they are not performance results for the animated mirror showcase.
 
 ## Current limits
 
-Mirror paths trace at most three segments after the primary reflection; paths still hitting a mirror at the limit terminate. The stylized mirror path uses ideal directions. The separate rough-reflection demo defaults to eight BRDF/PDF-weighted GGX samples per pixel for one bounce, with guided spatial filtering and optional static temporal accumulation. Moving reflections do not reuse history yet. The character path supports one shared base-color atlas and approximates translucent ray hits with alpha cutouts. One combined scene BLAS is refitted, including static geometry. Stylized shading is an artistic model rather than physically based light transport.
+Mirror paths trace at most three segments after the primary reflection; paths still hitting a mirror at the limit terminate. The stylized mirror path uses ideal directions. The separate rough-reflection demo defaults to eight BRDF/PDF-weighted GGX samples per pixel for one bounce, with guided spatial filtering and optional static temporal accumulation. Moving reflections do not reuse history yet. The character path supports one shared base-color atlas and approximates translucent ray hits with alpha cutouts. The default combined BLAS is refitted, including static geometry; optional split mode updates only the dynamic BLAS, and fixed-pose AS reuse is an explicit experiment. Stylized shading is an artistic model rather than physically based light transport.
 
-See [rendering notes and demo commands](docs/rendering-notes.md) for architecture, additional scenes and implementation boundaries.
+Start with the [renderer systems overview](docs/renderer-overview.md) for the consolidated implementation and evidence. See [rendering notes and demo commands](docs/rendering-notes.md) for shader details, animation/control experiments and implementation boundaries.

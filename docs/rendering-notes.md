@@ -1,5 +1,7 @@
 # Rendering notes
 
+For the current system map, BLAS/TLAS and GPU memory policies, profiling/AO work, workbench integration and measurement archive, see the [consolidated renderer overview](renderer-overview.md). This page retains detailed shader, scene and animation/control notes.
+
 ## Animated mirrors
 
 The main camera rasterizes the scene. Mirror fragments launch inline Ray Query rays into a shared scene acceleration structure. A miss samples the environment; an ordinary hit evaluates surface shading; a mirror hit continues the path. The implementation stores at most three mirror styles and Fresnel weights, then resolves them from the inside out. Surface styles use hit normals, atlas colors and ray-shadow visibility. Outer styles filter the incoming linear radiance rather than lighting the source albedo again. Exposure and final tone mapping occur in the main composition.
