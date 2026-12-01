@@ -1,0 +1,10 @@
+before,after,width,height,changed_pixels,max_channel_difference
+before-animation.png.frame0.png,after-animation.png.frame0.png,1280,720,0,0
+before-animation.png.frame1.png,after-animation.png.frame1.png,1280,720,0,0
+before-animation.png.frame2.png,after-animation.png.frame2.png,1280,720,0,0
+before-animation.png.frame3.png,after-animation.png.frame3.png,1280,720,0,0
+before-animation.png.frame4.png,after-animation.png.frame4.png,1280,720,0,0
+before-animation.png.frame5.png,after-animation.png.frame5.png,1280,720,0,0
+before-cycle.png,after-cycle.png,1280,720,0,0
+before-full.png,after-full.png,1280,720,0,0
+before-half.png,after-half.png,641,361,0,0

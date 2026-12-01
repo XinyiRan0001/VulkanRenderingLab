@@ -370,3 +370,11 @@ The three-mode comparison holds Ray Query reflections and all device-local buffe
 Prepass-only and off captures are exactly RGB-identical at a fixed Hello pose. AO on changes 45000 pixels with maximum channel difference 21, so disabling AO represents a quality tradeoff. The next candidate is removing unnecessary temporal compute/history-copy work while temporal blending is disabled, with equivalent-image and history-state validation. That region currently averages 0.4240 ms.
 
 The [AO comparison report and archived 9000-frame dataset](data/ao-chain/README.md) include per-run statistics, phase plots, arguments, validation images and synchronization logs. All three validation runs and 17 Release CTest targets passed. Total differences also include changes in other phase intervals and runtime variation.
+
+## Temporal AO disabled-path optimization, 2026-12-01
+
+With temporal blending off, ordinary rendering now copies resolved R32F AO into the stable output image instead of dispatching temporal compute and copying two RGBA32F history images. History previews and CPU diagnostics retain their metadata path. Disabled frames invalidate history, and switching paths waits for the previous submission and refreshes command buffers.
+
+Three runs per version, totaling 6000 measured frames, reduce mean temporal-region time from 0.4145 to 0.0169 ms and mean GPU total from 2.5153 to 2.1302 ms (15.3%). The optimized first run has elevated tail latency, and pooled P95 increases slightly from 2.5766 to 2.5921 ms. Version order was sequential and clocks were unlocked. This result supports a mean improvement in this workload.
+
+Nine baseline/optimized image pairs are exactly RGB-identical: full-resolution and odd-sized half-resolution AO, a temporal switch cycle, and six animated frames with varying sampling. Diagnostic history reset, disabled history preview, AO resource rebuilding and resize runs pass synchronization validation. Release build and all 17 CTest targets pass. See the [implementation analysis, validation evidence and archived timings](data/temporal-bypass/README.md).

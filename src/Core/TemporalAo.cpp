@@ -234,8 +234,34 @@ void TemporalAo::Update(const UniformBufferObject &camera, const UniformBufferOb
                           (m_Enabled ? 1 : 0) | (m_Adaptive ? 2 : 0)};
     m_Uniform->UploadData(&m_Current, sizeof(m_Current));
 }
-void TemporalAo::Record(VkCommandBuffer cmd) const
+void TemporalAo::Record(VkCommandBuffer cmd, bool debugHistory) const
 {
+    // Keep the output view stable for pre-recorded descriptors. Resolved AO
+    // already contains white background pixels, so a copy preserves off output.
+    // Diagnostics still generate the metadata consumed by history previews and
+    // the CPU reprojection verifier.
+    if (!m_Enabled && !m_Readback && !debugHistory)
+    {
+        Apply(cmd, Barrier(m_Inputs[0]->GetHandle(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT |
+                               VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_READ_BIT));
+        Apply(cmd, Barrier(m_Output->GetHandle(), VK_IMAGE_LAYOUT_UNDEFINED,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                           VK_ACCESS_TRANSFER_WRITE_BIT));
+        VkImageCopy copy{};
+        copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.extent = {m_Extent.width, m_Extent.height, 1};
+        vkCmdCopyImage(cmd, m_Inputs[0]->GetHandle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                       m_Output->GetHandle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        Apply(cmd, Barrier(m_Inputs[0]->GetHandle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
+                           VK_ACCESS_SHADER_READ_BIT));
+        Apply(cmd, Barrier(m_Output->GetHandle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                           VK_ACCESS_SHADER_READ_BIT));
+        return;
+    }
     for (auto image : {m_Output.get(), m_NextAo.get(), m_NextGeometry.get()})
         Apply(cmd,
               Barrier(image->GetHandle(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
@@ -302,7 +328,9 @@ void TemporalAo::Record(VkCommandBuffer cmd) const
 }
 void TemporalAo::MarkSubmitted(bool aoRan)
 {
-    m_Valid = aoRan;
+    // Off frames never establish reusable history, including diagnostic frames.
+    // Re-enabling starts with current AO and seeds history before accumulation.
+    m_Valid = aoRan && m_Enabled;
     if (aoRan && m_Readback)
     {
         m_Last = m_Current;

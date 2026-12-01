@@ -35,7 +35,7 @@ class TemporalAo
         m_Valid = false;
     }
     void Update(const UniformBufferObject &current, const UniformBufferObject &previous, bool motionValid);
-    void Record(VkCommandBuffer) const;
+    void Record(VkCommandBuffer, bool debugHistory = false) const;
     void MarkSubmitted(bool aoRan);
     void ReadCompleted();
     VkImageView View() const

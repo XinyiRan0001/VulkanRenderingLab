@@ -61,7 +61,7 @@ class ScenePrepass
     void RecordResolve(VkCommandBuffer) const;
     void RecordTemporal(VkCommandBuffer cmd) const
     {
-        m_Temporal->Record(cmd);
+        m_Temporal->Record(cmd, m_TemporalDebug != 0);
     }
     void SetTemporalAo(bool enabled)
     {

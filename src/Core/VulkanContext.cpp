@@ -4139,7 +4139,12 @@ void VulkanContext::StartAoTiming(const std::string& path,int warmup,int samples
 }
 
 void VulkanContext::SetVaryingAoSampling(bool enabled){if(m_ScenePrepass)m_ScenePrepass->SetVaryingSampling(enabled);}
-void VulkanContext::SetTemporalAo(bool enabled){if(m_ScenePrepass)m_ScenePrepass->SetTemporalAo(enabled);}
+void VulkanContext::SetTemporalAo(bool enabled){
+    if(!m_ScenePrepass || m_ScenePrepass->TemporalEnabled()==enabled)return;
+    m_Renderer->WaitForFrame();
+    m_ScenePrepass->SetTemporalAo(enabled);
+    m_CommandManager->Refresh();
+}
 void VulkanContext::ResetMotionHistory(){if(m_ScenePrepass)m_ScenePrepass->ResetMotionHistory();}
 void VulkanContext::SetMotionTestOffset(float offset){
     m_Renderer->WaitForFrame();InstanceData instance;
@@ -4157,7 +4162,13 @@ void VulkanContext::SetAoBoxOffset(float offset){
     m_InstanceBuffer->UploadData(instances,sizeof(instances));
 }
 
-void VulkanContext::SetAoHistoryView(int mode){if(mode<0||mode>2)throw std::runtime_error("Invalid AO history view");m_ScenePrepass->SetTemporalDebug(mode);}
+void VulkanContext::SetAoHistoryView(int mode){
+    if(mode<0||mode>2)throw std::runtime_error("Invalid AO history view");
+    if(m_ScenePrepass->TemporalDebug()==mode)return;
+    m_Renderer->WaitForFrame();
+    m_ScenePrepass->SetTemporalDebug(mode);
+    m_CommandManager->Refresh();
+}
 
 void VulkanContext::SetAdaptiveAo(bool enabled){m_ScenePrepass->SetAdaptiveAo(enabled);}
 

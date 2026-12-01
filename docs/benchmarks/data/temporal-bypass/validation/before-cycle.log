@@ -1,0 +1,193 @@
+Window surface created successfully.
+Available Vulkan GPUs:
+  - Intel(R) UHD Graphics | Type: Integrated GPU | Vulkan API: 1.3.289 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 216
+  - Microsoft Direct3D12 (Intel(R) UHD Graphics) | Type: Integrated GPU | Vulkan API: 1.2.359 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 216
+  - NVIDIA GeForce RTX 4050 Laptop GPU | Type: Discrete GPU | Vulkan API: 1.4.341 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 1232
+  - Microsoft Direct3D12 (NVIDIA GeForce RTX 4050 Laptop GPU) | Type: Discrete GPU | Vulkan API: 1.2.359 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 1216
+  - Microsoft Direct3D12 (Microsoft Basic Render Driver) | Type: CPU | Vulkan API: 1.2.359 | Graphics Queue: 0 | Present Queue: 0 | Swapchain: Yes | Score: 216
+Selected GPU: NVIDIA GeForce RTX 4050 Laptop GPU
+[Ray Query Capability] VK_KHR_acceleration_structure YES
+[Ray Query Capability] VK_KHR_ray_query YES
+[Ray Query Capability] VK_KHR_deferred_host_operations YES
+[Ray Query Capability] bufferDeviceAddress=1 accelerationStructure=1 rayQuery=1 requested=1
+Graphics Queue Family: 0
+Present Queue Family: 0
+LogicalDevice created successfully.
+Swapchain created successfully.
+Swapchain image count: 3
+RenderPass created successfully.
+[Shadow] Creating shadow depth image...
+[Shadow] Shadow depth image created successfully.
+[Shadow] Creating shadow render pass...
+ShadowRenderPass created successfully.
+[Shadow] Shadow render pass ready.
+[Shadow] Creating shadow framebuffer...
+ShadowFramebuffer created successfully.
+[Shadow] Shadow framebuffer ready.
+[Shadow] Creating shadow pipeline...
+[Shadow] Shadow sampler created successfully.
+Framebuffers created successfully.
+[Descriptor] Shared descriptor set layout created.
+[Pipeline] Loading vertex shader...
+[Pipeline] Loading fragment shader...
+[Pipeline] Creating vertex shader module...
+[Pipeline] Creating fragment shader module...
+[Pipeline] Shader modules created.
+[Pipeline] Creating pipeline layout...
+[Pipeline] Pipeline layout created.
+[Pipeline] Creating graphics pipeline...
+GraphicsPipeline created successfully.
+ShadowPipeline created successfully.
+[SkyboxPipeline] Loading vertex shader...
+[SkyboxPipeline] Loading fragment shader...
+[Pipeline] Skybox pipeline created successfully.
+[Shadow] Shadow pipeline ready.
+[Skinning Import] Reversed triangle winding to match authored normals: frontHair (320 triangles)
+[Scene] Combined vertices: 13798
+[Scene] Combined indices: 60357
+[Scene] Combined submeshes: 25
+[Scene] Combined materials: 12
+[HDR] Loaded assets/textures/hdr/small_harbor_01_4k.hdr
+Width: 4096
+Height: 2048
+Source channels: 3
+Loaded channels: 3
+Texture sampler created successfully.
+HDR TextureImage uploaded successfully.
+Created 6 cubemap face/mip image views.
+Empty TextureImage created: 512x512, layers: 6, mip levels: 1
+[IBL] About to create irradiance cubemap.
+Created 6 cubemap face/mip image views.
+Empty TextureImage created: 128x128, layers: 6, mip levels: 1
+[IBL] Irradiance cubemap created.
+[IBL] About to create prefiltered cubemap.
+Created 48 cubemap face/mip image views.
+Empty TextureImage created: 128x128, layers: 6, mip levels: 8
+[IBL] Prefiltered environment cubemap created.
+[IBL] Prefiltered cubemap size: 128 x 128
+[IBL] Prefiltered mip levels: 8
+[IBL] About to create BRDF LUT texture.
+Empty TextureImage created: 512x512, layers: 1, mip levels: 1
+[IBL] BRDF LUT texture created.
+[IBL] BRDF LUT size: 512 x 512
+[IBL] Creating BRDF LUT render pass...
+[IBL] BRDF LUT render pass created.
+[IBL] Creating BRDF LUT framebuffer...
+[IBL] BRDF LUT framebuffer created.
+[IBL] Creating BRDF LUT pipeline...
+[IBL] BRDF LUT pipeline created.
+[IBL] BRDF LUT pipeline ready.
+[IBL] Creating environment render pass...
+[IBL] Environment render pass created.
+[IBL] Creating irradiance render pass...
+[IBL] Irradiance render pass created.
+[IBL] Irradiance render pass ready.
+[IBL] Creating irradiance framebuffers...
+[IBL] Created 6 Irradiance framebuffers.
+[IBL] Irradiance framebuffers ready.
+[IBL] Creating irradiance pipeline...
+[IBL] Irradiance pipeline created.
+[IBL] Irradiance pipeline ready.
+[IBL] Creating irradiance descriptor set...
+[IBL] Irradiance descriptor set created.
+[IBL] Irradiance descriptor set ready.
+[IBL] Creating prefilter framebuffers...
+[IBL] Created 48 prefilter framebuffers.
+[IBL] Prefilter framebuffers ready.
+[IBL] Creating prefilter pipeline...
+[IBL] Prefilter pipeline created.
+[IBL] Prefilter pipeline ready.
+[IBL] Creating prefilter descriptor set...
+[IBL] Prefilter descriptor set created.
+[IBL] Prefilter descriptor set ready.
+[IBL] Creating environment framebuffers...
+[IBL] Created 6 environment framebuffers.
+[IBL] Creating HDR-to-cubemap pipeline...
+[IBL] HDR-to-cubemap pipeline created.
+[IBL] Creating HDR-to-cubemap descriptor set...
+[IBL] HDR-to-cubemap descriptor set created.
+[IBL] Testing environment cubemap render pass clear...
+[IBL] Environment cubemap render pass clear completed.
+[IBL] Generating irradiance cubemap...
+[IBL] Irradiance cubemap face 0 generated.
+[IBL] Irradiance cubemap face 1 generated.
+[IBL] Irradiance cubemap face 2 generated.
+[IBL] Irradiance cubemap face 3 generated.
+[IBL] Irradiance cubemap face 4 generated.
+[IBL] Irradiance cubemap face 5 generated.
+[IBL] Irradiance cubemap generated successfully. Resolution: 128 x 128, Faces: 6.
+[IBL] Irradiance generation command resources released.
+[IBL] Generating prefiltered environment cubemap...
+[IBL] Prefilter mip 0 generated. Size: 128 x 128, roughness: 0
+[IBL] Prefilter mip 1 generated. Size: 64 x 64, roughness: 0.142857
+[IBL] Prefilter mip 2 generated. Size: 32 x 32, roughness: 0.285714
+[IBL] Prefilter mip 3 generated. Size: 16 x 16, roughness: 0.428571
+[IBL] Prefilter mip 4 generated. Size: 8 x 8, roughness: 0.571429
+[IBL] Prefilter mip 5 generated. Size: 4 x 4, roughness: 0.714286
+[IBL] Prefilter mip 6 generated. Size: 2 x 2, roughness: 0.857143
+[IBL] Prefilter mip 7 generated. Size: 1 x 1, roughness: 1
+[IBL] Prefiltered environment cubemap generated successfully.
+[IBL] Generating BRDF integration LUT...
+[IBL] BRDF integration LUT generated successfully.
+Loaded texture: assets/models/mary/MC003_Kozakura_Mari.png
+  Width:    2048
+  Height:   1024
+  Channels: 4
+  Bytes:    8388608
+Texture sampler created successfully.
+TextureImage uploaded successfully.
+[Context] Creating vertex buffer...
+[Skinning Output Memory] policy=device type=1 heap=0 flags=1 bytes=1048648
+[Skinning Input Memory] policy=device type=1 heap=0 flags=1 bytes=1324608
+[Skinning Delta Memory] policy=device type=1 heap=0 flags=1 bytes=3690208
+[Ray Triangle Memory] policy=device type=1 heap=0 flags=1 bytes=3219040
+TextureImage uploaded successfully.
+[Ray Query Build] updatable triangles=20119 dynamicTriangles=10895 BLAS=1 TLAS=1 instances=1 scratch_alignment=128
+[Context] Vertex buffer uploaded.
+[Context] Creating index buffer...
+[Context] Index buffer uploaded.
+[Context] Creating uniform buffer...
+[Context] Uniform buffer uploaded.
+[Context] Creating descriptor manager...
+TextureImage uploaded successfully.
+[Scene Prepass] 1280x720 AO 1280x720 normal bytes 8 | one frame in flight
+[Descriptor] Creating descriptor pool...
+[Descriptor] Descriptor pool created.
+[Descriptor] Allocating descriptor set...
+[Descriptor] Descriptor set allocated.
+[Descriptor] Updating descriptor set...
+[Descriptor] UpdateDescriptorSet entered.
+[Descriptor] Reading uniform buffer...
+[Descriptor] Uniform buffer ready.
+[Descriptor] Reading diffuse texture...
+[Descriptor] Reading shadow map...
+[Descriptor] Reading HDR texture...
+[Descriptor] Generating environment cubemap...
+[Descriptor] Reading prefiltered cubemap...
+[Descriptor] Reading BRDF LUT...
+[Descriptor] BRDF LUT image view acquired.
+[Descriptor] BRDF LUT sampler acquired.
+[Descriptor] Descriptor set updated.
+DescriptorManager created successfully.
+[Context] Descriptor manager ready.
+[Context] Creating command manager...
+[GPU Profiler] Timestamp query pool created successfully.
+[GPU Profiler] Timestamp period: 1 ns
+Command buffers recorded successfully.
+CommandManager created successfully.
+[Context] Command manager ready.
+[Context] Creating renderer...
+Renderer created successfully.
+[Context] Renderer ready.
+VulkanContext created successfully.
+[Ray Reflections] ON view=0 | F11 toggles reflections, F10 changes view
+[SSAO] radius 0.5 bias 0.025 samples 32 blur plane
+Command buffers recorded successfully.
+[Scene Prepass] SSAO COMPOSITE | depth display range 10
+Command buffers recorded successfully.
+[Skinning] dual quaternion (nonrigid matrix fallback)
+[Skinning Normals] deformed surface
+Command buffers recorded successfully.
+Command buffers recorded successfully.
+[GPU Timing Average] Reflection Trace: 0.000 ms | Reflection Spatial: 0.000 ms | Reflection Temporal: 0.000 ms | Skinning: 0.040 ms | AS Update: 0.144 ms | Prepass: 0.119 ms | SSAO: 0.587 ms | Blur: 0.398 ms | Resolve: 0.020 ms | Temporal: 0.357 ms | HiZ Setup: 0.001 ms | Cull/Compact: 0.002 ms | Shadow: 0.113 ms | Main: 0.660 ms | Total: 2.442 ms | Samples: 1
+[Capture] build/temporal-bypass-validation/before-cycle.png

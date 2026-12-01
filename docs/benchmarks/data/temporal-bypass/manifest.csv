@@ -1,0 +1,7 @@
+file,source_csv,samples,sha256
+before/reflections-current-1.csv,build/temporal-bypass-before/reflections-current-1.csv,1000,d8c61118a834a55bb87adc28f966d1ce67d902dff3ab74d02eabbe703ee6495c
+before/reflections-current-2.csv,build/temporal-bypass-before/reflections-current-2.csv,1000,39cedd5e7c242eff281c124e2b8a3cb5db3e352aebdc4a226cbaeb9ee3c7d103
+before/reflections-current-3.csv,build/temporal-bypass-before/reflections-current-3.csv,1000,ff92e34939171a05594adc9affda6e3e1a24759152cb342b5bd06efdba29d4f8
+after/reflections-current-1.csv,build/temporal-bypass-after/reflections-current-1.csv,1000,4a9a0f1099d418567fc04e622ca8d3f31826d70f914570d24139e29cc5d4549e
+after/reflections-current-2.csv,build/temporal-bypass-after/reflections-current-2.csv,1000,af69ee1aec8488afb22d275113e92557c47a456fce2f3515bd90d269c514e624
+after/reflections-current-3.csv,build/temporal-bypass-after/reflections-current-3.csv,1000,fe221fdb9a42834a3dea40937cb7982a3cf3b20afba704f76a5b5baa378c7715
