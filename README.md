@@ -16,6 +16,8 @@ Build Release, then launch without arguments or double-click **Launch Workbench.
 
 The default interface opens **Animated mirrors**, with a scene selector, live render settings, animation controls and GPU profiling. Switch to **Rough reflections** or **GPU visibility** from the left panel. Each showcase offers a three-step guided comparison with observation goals, baseline/technique toggles and explicit limitations. **Reset showcase** restores its scene, parameters, camera and animation for another presentation. Drag the scene to orbit; use the wheel to zoom.
 
+The separate rigid reflection lab includes an experimental [fixed-budget adaptive sampler](docs/reflection-adaptive-sampling.md), with per-tile budget verification, a sample-count heatmap and fixed 1/2/4-spp quality comparisons. It remains an explicit experiment rather than a default quality or performance improvement.
+
 ![Renderer workbench](docs/images/renderer-workbench.png)
 
 See the [workbench guide](docs/workbench.md) for layout, controls and architecture. Existing command-line demo and benchmark invocations remain available without the workbench. This project is a rendering workbench rather than a general-purpose scene editor.

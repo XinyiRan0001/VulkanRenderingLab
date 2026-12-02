@@ -20,6 +20,8 @@ public:
     int HistorySupport() const {return m_HistorySupport;}
     bool SupportEnabled() const {return m_HistorySupport<0?m_HistoryBilinear:m_HistorySupport!=0;}
     void SetFixedPhase(bool enabled){m_FixedPhase=enabled;}
+    void SetAdaptive(bool enabled){m_Adaptive=enabled;}
+    bool Adaptive() const {return m_Adaptive;}
     bool FixedPhase() const {return m_FixedPhase;}
     void SetHistoryBilinear(bool enabled){m_HistoryBilinear=enabled;}
     bool HistoryBilinear() const {return m_HistoryBilinear;}
@@ -49,6 +51,7 @@ public:
         m_LastSupport=m_PreparedSupport;m_LastSupportPolicy=m_PreparedSupportPolicy;
         m_LastSamplingPhase=m_PreparedSamplingPhase;m_LastFixedPhase=m_PreparedFixedPhase;
         m_LastDumpPath=m_PreparedDumpPath;
+        m_LastAdaptive=m_Adaptive;
         m_LastHitMotion=m_PreparedHitMotion;m_LastTranslation=m_PreparedTranslation;
         m_PreviousTranslation=m_PreparedTranslation;
         m_LastPreviousCamera=m_PreviousCamera;
@@ -68,6 +71,8 @@ private:
     VkExtent2D m_Extent;
     std::unique_ptr<Image> m_Raw,m_Ping,m_Filtered,m_HitGuide,m_Accumulated,m_HistoryImage,m_Geometry,m_PreviousGeometry,m_PreviousHitGuide,m_Status,m_SpatialOnly,m_Presentation,m_HitPosition,m_PreviousHitPosition;
     std::unique_ptr<Buffer> m_Camera,m_Readback;
+    std::unique_ptr<Image> m_Sampling;
+    bool m_Adaptive=false,m_LastAdaptive=false;
     int m_HistorySupport=-1,m_PreparedSupportPolicy=-1,m_LastSupportPolicy=-1;
     bool m_PreparedSupport=false,m_LastSupport=false,m_FixedPhase=false,m_PreparedFixedPhase=false,m_LastFixedPhase=false;
     uint32_t m_PreparedSamplingPhase=0,m_LastSamplingPhase=0;

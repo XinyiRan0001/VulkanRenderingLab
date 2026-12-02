@@ -139,6 +139,7 @@ int main(int argc, char **argv)
         int rayView=0;
         bool mirrorStyles=true, roughRayScene=false, reflectionDenoise=true, reflectionHitGuidance=true;
         int reflectionSamples=8,reflectionDisplay=0;
+        bool reflectionAdaptive=false;
         bool reflectionMotionScene=false,reflectionHitReprojection=false,reflectionHitCycle=false,reflectionHistoryBilinear=false,reflectionHistoryCycle=false,reflectionObjectStep=false;
         int reflectionHistorySupport=-1;
         bool reflectionSupportCycle=false,reflectionFixedPhase=false;
@@ -181,6 +182,11 @@ int main(int argc, char **argv)
                 const std::string value=argv[++i];
                 if(value!="auto" && value!="on" && value!="off")throw std::runtime_error("History support must be auto|on|off");
                 reflectionHistorySupport=value=="auto"?-1:value=="on"?1:0;continue;
+            }
+            if(option=="--reflection-adaptive" && i+1<argc){
+                const std::string value=argv[++i];
+                if(value!="on" && value!="off")throw std::runtime_error("Adaptive sampling must be on|off");
+                reflectionAdaptive=value=="on";continue;
             }
             if(option=="--reflection-fixed-phase"){reflectionFixedPhase=true;continue;}
             if(option=="--reflection-support-cycle-test"){reflectionSupportCycle=true;continue;}
@@ -403,8 +409,8 @@ int main(int argc, char **argv)
             else if(option == "--reflection-view" && i+1<argc){
                 std::string value=argv[++i];
                 if(value=="result")reflectionDisplay=0;else if(value=="history")reflectionDisplay=1;
-                else if(value=="rejection")reflectionDisplay=2;else if(value=="split")reflectionDisplay=3;
-                else throw std::runtime_error("Reflection view must be result|history|rejection|split");
+                else if(value=="rejection")reflectionDisplay=2;else if(value=="split")reflectionDisplay=3;else if(value=="samples")reflectionDisplay=4;
+                else throw std::runtime_error("Reflection view must be result|history|rejection|split|samples");
             }
             else if(option == "--reflection-temporal-mode" && i+1<argc){
                 std::string value=argv[++i];
@@ -537,7 +543,7 @@ int main(int argc, char **argv)
                 throw std::runtime_error(
                     "Usage: VulkanRenderingLab [--workbench | --no-workbench] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
                     "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
-                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-view result|history|rejection|split] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
+                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-adaptive on|off] [--reflection-view result|history|rejection|split|samples] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
                     "[--leg-ik left|right|both|walk|control] [--leg-ik-cycle-test] [--walk-controls-test] [--character-control-test] [--pose-panel-test] [--show-bones] [--animation name] [--animation-time seconds] [--skinning linear|dual-quaternion] "
                     "[--skinning-normals surface|transformed] "
@@ -702,6 +708,8 @@ int main(int argc, char **argv)
         if(!reflectionMotionTiming.empty() && (!frameLimit || verifyRay || resizeAfter || aoResolutionCycle || reflectionHitCycle || reflectionHistoryCycle || reflectionObjectStep || reflectionSupportCycle || reflectionFixedPhase))throw std::runtime_error("Rigid timing requires bounded frames without validation readback or rebuilding");
         if(reflectionTemporalCycle && (!roughRayScene || frameLimit<8))throw std::runtime_error("Reflection temporal cycle requires rough scene and --frames >=8");
         if(reflectionSamples<1 || reflectionSamples>256)throw std::runtime_error("Reflection samples must be 1..256");
+        if(reflectionAdaptive && (!reflectionMotionScene || reflectionSamples>4 || reflectionFurnace || reflectionReference))throw std::runtime_error("Adaptive sampling requires rigid scene, budget 1..4 and no reference/furnace mode");
+        if(reflectionDisplay==4 && !reflectionMotionScene)throw std::runtime_error("Sampling heatmap requires rigid reflection lab");
         if(!reflectionDump.empty() && (!roughRayScene || !verifyRay))throw std::runtime_error("Reflection dumps require rough scene and --verify-ray-query");
         if(rayScene && (!scenePath.empty() || stressCount || aoMotionScene || motionInstanceTest || !aoTimingPath.empty() || !benchmarkPath.empty()))throw std::runtime_error("Ray Query scene cannot combine other scenes or timing harnesses");
         if((verifyRay || rayCycle || rayView) && !rayScene)throw std::runtime_error("Ray diagnostics require --ray-query-scene");
@@ -718,7 +726,7 @@ int main(int argc, char **argv)
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
                                                           aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide,splitRayBlas,deviceLocalRayTriangles,deviceLocalSkinningOutput,deviceLocalSkinningInput,deviceLocalSkinningDelta,reflectionMotionScene);
-            if(reflectionMotionScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);result->SetReflectionHistorySupport(reflectionHistorySupport);result->SetReflectionFixedPhase(reflectionFixedPhase);}
+            if(reflectionMotionScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);result->SetReflectionHistorySupport(reflectionHistorySupport);result->SetReflectionFixedPhase(reflectionFixedPhase);result->SetReflectionAdaptive(reflectionAdaptive);}
             if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionDisplay(reflectionDisplay);result->SetReflectionReprojection(reflectionReprojection);result->SetReflectionTemporal(reflectionTemporal);}
             if (!animatedPath.empty())
             {

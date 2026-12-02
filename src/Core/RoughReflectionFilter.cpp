@@ -11,8 +11,8 @@
 #include <fstream>
 namespace {
 void Check(VkResult r){if(r!=VK_SUCCESS)throw std::runtime_error("Cannot create rough reflection filter: "+std::to_string(r));}
-struct Camera { glm::mat4 inverseProjection,inverseView;glm::ivec4 size,sequence;glm::mat4 previousViewProjection;glm::ivec4 temporal;glm::vec4 displayRegion,hitMotion,previousCamera; };
-static_assert(sizeof(Camera)==288,"Reflection camera std140 mismatch");
+struct Camera { glm::mat4 inverseProjection,inverseView;glm::ivec4 size,sequence;glm::mat4 previousViewProjection;glm::ivec4 temporal;glm::vec4 displayRegion,hitMotion,previousCamera;glm::ivec4 sampling; };
+static_assert(sizeof(Camera)==304,"Reflection camera std140 mismatch");
 VkPipeline Pipeline(VkDevice d,VkPipelineLayout layout,const char* path){
     auto bytes=ReadFile(path);
     VkShaderModuleCreateInfo module{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -36,17 +36,17 @@ RoughReflectionFilter::RoughReflectionFilter(const PhysicalDevice& physical,cons
     try {
         const auto image=[&]{return std::make_unique<Image>(physical,device,extent.width,extent.height,VK_FORMAT_R32G32B32A32_SFLOAT,VK_IMAGE_TILING_OPTIMAL,
             VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,VK_IMAGE_ASPECT_COLOR_BIT);};
-        m_Raw=image();m_Ping=image();m_Filtered=image();m_HitGuide=image();m_Accumulated=image();m_HistoryImage=image();m_Geometry=image();m_PreviousGeometry=image();m_PreviousHitGuide=image();m_Status=image();m_SpatialOnly=image();m_Presentation=image();m_HitPosition=image();m_PreviousHitPosition=image();
-        if(verify)m_Readback=std::make_unique<Buffer>(physical,device,VkDeviceSize(extent.width)*extent.height*144,
+        m_Sampling=image();m_Raw=image();m_Ping=image();m_Filtered=image();m_HitGuide=image();m_Accumulated=image();m_HistoryImage=image();m_Geometry=image();m_PreviousGeometry=image();m_PreviousHitGuide=image();m_Status=image();m_SpatialOnly=image();m_Presentation=image();m_HitPosition=image();m_PreviousHitPosition=image();
+        if(verify)m_Readback=std::make_unique<Buffer>(physical,device,VkDeviceSize(extent.width)*extent.height*160,
             VK_BUFFER_USAGE_TRANSFER_DST_BIT,VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         m_Camera=std::make_unique<Buffer>(physical,device,sizeof(Camera),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        VkDescriptorSetLayoutBinding bindings[13]{};
-        for(int i=0;i<13;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;
-            bindings[i].descriptorType=(i<3 || i==6 || i==9 || i==11 || i==12)?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:i==5?VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;}
-        VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};set.bindingCount=13;set.pBindings=bindings;
+        VkDescriptorSetLayoutBinding bindings[16]{};
+        for(int i=0;i<16;++i){bindings[i].binding=i;bindings[i].descriptorCount=1;bindings[i].stageFlags=VK_SHADER_STAGE_COMPUTE_BIT;
+            bindings[i].descriptorType=(i<3 || i==6 || i==9 || i==11 || i==12 || i==13)?VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:i==5?VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;}
+        VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};set.bindingCount=16;set.pBindings=bindings;
         Check(vkCreateDescriptorSetLayout(d,&set,nullptr,&m_SetLayout));
-        VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,7},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,5},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1}};
+        VkDescriptorPoolSize sizes[]={{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,8},{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,7},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1}};
         VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pool.maxSets=1;pool.poolSizeCount=3;pool.pPoolSizes=sizes;
         Check(vkCreateDescriptorPool(d,&pool,nullptr,&m_Pool));
         VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};alloc.descriptorPool=m_Pool;alloc.descriptorSetCount=1;alloc.pSetLayouts=&m_SetLayout;
@@ -60,13 +60,16 @@ RoughReflectionFilter::RoughReflectionFilter(const PhysicalDevice& physical,cons
             {VK_NULL_HANDLE,m_SpatialOnly->GetView(),VK_IMAGE_LAYOUT_GENERAL},
             {sampler,m_Status->GetView(),VK_IMAGE_LAYOUT_GENERAL},
             {VK_NULL_HANDLE,m_Presentation->GetView(),VK_IMAGE_LAYOUT_GENERAL},
-            {VK_NULL_HANDLE,m_HitPosition->GetView(),VK_IMAGE_LAYOUT_GENERAL}};
+            {VK_NULL_HANDLE,m_HitPosition->GetView(),VK_IMAGE_LAYOUT_GENERAL},
+            {VK_NULL_HANDLE,m_Sampling->GetView(),VK_IMAGE_LAYOUT_GENERAL},
+            {sampler,m_HistoryImage->GetView(),VK_IMAGE_LAYOUT_GENERAL},
+            {sampler,m_PreviousGeometry->GetView(),VK_IMAGE_LAYOUT_GENERAL}};
         VkDescriptorBufferInfo buffer{m_Camera->GetHandle(),0,sizeof(Camera)};
-        VkWriteDescriptorSet writes[13]{};
-        for(int i=0;i<13;++i){writes[i].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;writes[i].dstSet=m_Set;writes[i].dstBinding=i;
+        VkWriteDescriptorSet writes[16]{};
+        for(int i=0;i<16;++i){writes[i].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;writes[i].dstSet=m_Set;writes[i].dstBinding=i;
             writes[i].descriptorCount=1;writes[i].descriptorType=bindings[i].descriptorType;
             if(i!=5)writes[i].pImageInfo=&images[i];else writes[i].pBufferInfo=&buffer;}
-        vkUpdateDescriptorSets(d,13,writes,0,nullptr);
+        vkUpdateDescriptorSets(d,16,writes,0,nullptr);
         VkDescriptorSetLayout layouts[]={cameraLayout,rayLayout,m_SetLayout};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};layout.setLayoutCount=3;layout.pSetLayouts=layouts;
         Check(vkCreatePipelineLayout(d,&layout,nullptr,&m_TraceLayout));
@@ -138,6 +141,7 @@ void RoughReflectionFilter::Update(const UniformBufferObject& ubo,glm::vec4 pose
     m_PreparedHistoryBilinear=m_HistoryBilinear;
     m_PreparedSupport=SupportEnabled();m_PreparedSupportPolicy=m_HistorySupport;
     m_PreparedFixedPhase=m_FixedPhase;m_PreparedDumpPath=m_DumpPath;
+    if(m_Adaptive && m_Samples>4)throw std::runtime_error("Adaptive sampling budget must be 1..4");
     m_PreparedTranslation=m_Translation;
     m_PreparedHitMotion=glm::vec4(m_Translation-m_PreviousTranslation,m_HitReprojection && m_Reprojection?1.f:0.f);
     m_PreparedDisplay=m_Display;
@@ -152,7 +156,7 @@ void RoughReflectionFilter::Update(const UniformBufferObject& ubo,glm::vec4 pose
     if(m_Reprojection)pose.y=0;
     append(pose);
     append(glm::vec4(float(m_Samples),m_Furnace?1.f:0.f,m_HitGuidance?1.f:0.f,m_History.Enabled()?1.f:0.f));
-    renderState.w=(m_Reprojection?1:0)+(m_HitReprojection?2:0)+(m_HistoryBilinear?4:0)+(m_PreparedSupport?8:0)+(m_FixedPhase?16:0);
+    renderState.w=(m_Reprojection?1:0)+(m_HitReprojection?2:0)+(m_HistoryBilinear?4:0)+(m_PreparedSupport?8:0)+(m_FixedPhase?16:0)+(m_Adaptive?32:0);
     append(glm::vec4(renderState));
     if(index!=snapshot.size())throw std::runtime_error("Reflection history signature size mismatch");
     const auto frame=m_History.Prepare(snapshot);
@@ -160,14 +164,14 @@ void RoughReflectionFilter::Update(const UniformBufferObject& ubo,glm::vec4 pose
     Camera camera{glm::inverse(ubo.proj),glm::inverse(ubo.view),
         glm::ivec4(m_Extent.width,m_Extent.height,m_HitGuidance?1:0,m_Furnace?-m_Samples:m_Samples),
         glm::ivec4(m_PreparedSamplingPhase,frame.enabled?1:0,frame.previous,frame.reset?1:0),
-        m_PreviousViewProjection,glm::ivec4(m_Reprojection?1:0,m_Display,m_HistoryBilinear?1:0,m_PreparedSupport?1:0),m_PreparedDisplayRegion,m_PreparedHitMotion,m_PreviousCamera};
+        m_PreviousViewProjection,glm::ivec4(m_Reprojection?1:0,m_Display,m_HistoryBilinear?1:0,m_PreparedSupport?1:0),m_PreparedDisplayRegion,m_PreparedHitMotion,m_PreviousCamera,glm::ivec4(m_Adaptive?1:0,0,0,0)};
     m_Camera->UploadData(&camera,sizeof(camera));
 }
 void RoughReflectionFilter::Record(VkCommandBuffer cmd,VkDescriptorSet camera,VkDescriptorSet rays,VkQueryPool pool) const{
     vkCmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,pool,22);
-    std::array<VkImageMemoryBarrier,10> images{};
-    const VkImage handles[]={m_Raw->GetHandle(),m_Ping->GetHandle(),m_Filtered->GetHandle(),m_HitGuide->GetHandle(),m_Accumulated->GetHandle(),m_Geometry->GetHandle(),m_Status->GetHandle(),m_SpatialOnly->GetHandle(),m_Presentation->GetHandle(),m_HitPosition->GetHandle()};
-    for(int i=0;i<10;++i){
+    std::array<VkImageMemoryBarrier,11> images{};
+    const VkImage handles[]={m_Raw->GetHandle(),m_Ping->GetHandle(),m_Filtered->GetHandle(),m_HitGuide->GetHandle(),m_Accumulated->GetHandle(),m_Geometry->GetHandle(),m_Status->GetHandle(),m_SpatialOnly->GetHandle(),m_Presentation->GetHandle(),m_HitPosition->GetHandle(),m_Sampling->GetHandle()};
+    for(int i=0;i<11;++i){
         auto& b=images[i];b.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
         b.srcAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_TRANSFER_READ_BIT;b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;
         b.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;b.newLayout=VK_IMAGE_LAYOUT_GENERAL;
@@ -175,7 +179,7 @@ void RoughReflectionFilter::Record(VkCommandBuffer cmd,VkDescriptorSet camera,Vk
         b.image=handles[i];b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     }
     vkCmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_TRANSFER_BIT,
-        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,0,nullptr,0,nullptr,10,images.data());
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,0,nullptr,0,nullptr,11,images.data());
     VkDescriptorSet sets[]={camera,rays,m_Set};
     vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,m_Trace);
     vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,m_TraceLayout,0,3,sets,0,nullptr);
@@ -221,8 +225,8 @@ void RoughReflectionFilter::Record(VkCommandBuffer cmd,VkDescriptorSet camera,Vk
     sync(VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     vkCmdWriteTimestamp(cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,pool,25);
     if(m_Readback){
-        const VkImage outputs[]={m_Raw->GetHandle(),m_Filtered->GetHandle(),m_HitGuide->GetHandle(),m_Accumulated->GetHandle(),m_Geometry->GetHandle(),m_Status->GetHandle(),m_SpatialOnly->GetHandle(),m_Presentation->GetHandle(),m_HitPosition->GetHandle()};
-        for(int i=0;i<9;++i){
+        const VkImage outputs[]={m_Raw->GetHandle(),m_Filtered->GetHandle(),m_HitGuide->GetHandle(),m_Accumulated->GetHandle(),m_Geometry->GetHandle(),m_Status->GetHandle(),m_SpatialOnly->GetHandle(),m_Presentation->GetHandle(),m_HitPosition->GetHandle(),m_Sampling->GetHandle()};
+        for(int i=0;i<10;++i){
             VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
             b.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;b.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
             b.oldLayout=VK_IMAGE_LAYOUT_GENERAL;b.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -244,7 +248,7 @@ void RoughReflectionFilter::Record(VkCommandBuffer cmd,VkDescriptorSet camera,Vk
 void RoughReflectionFilter::ReadCompleted(){
     if(!m_Pending)return;m_Pending=false;
     const size_t count=size_t(m_Extent.width)*m_Extent.height;
-    std::vector<glm::vec4> data(count*9);
+    std::vector<glm::vec4> data(count*10);
     m_Readback->DownloadData(data.data(),m_Readback->GetSize());
     size_t geometry=0,sky=0;
     size_t sharp=0,rough=0,invalid=0,pairs=0;float sharpError=0;
@@ -278,6 +282,24 @@ void RoughReflectionFilter::ReadCompleted(){
             }
         }
     }
+    size_t allocated=0,eligibleCount=0;int maximum=0;
+    for(uint32_t y=0;y<m_Extent.height;y+=8)for(uint32_t x=0;x<m_Extent.width;x+=8){
+        int tileSamples=0,tilePixels=0;
+        for(uint32_t dy=0;dy<8 && y+dy<m_Extent.height;++dy)for(uint32_t dx=0;dx<8 && x+dx<m_Extent.width;++dx){
+            size_t i=size_t(y+dy)*m_Extent.width+x+dx;auto budget=data[count*9+i];
+            bool eligible=std::abs(data[i].a)>.1f;
+            if(!std::isfinite(budget.x) || !std::isfinite(budget.y) || !std::isfinite(budget.z) || !std::isfinite(budget.w) ||
+               budget.y<0 || budget.y>16 || budget.y!=std::floor(budget.y) ||
+               budget.z!=(eligible?1.f:0.f) || budget.w!=m_LastSamples ||
+               budget.x!=std::floor(budget.x) || budget.x<(eligible?1:0) || budget.x>256 || (!eligible && budget.x!=0))
+                throw std::runtime_error("Invalid adaptive sampling budget");
+            if(!m_LastAdaptive && eligible && budget.x!=m_LastSamples)throw std::runtime_error("Fixed sampling changed");
+            tileSamples+=int(budget.x);tilePixels+=eligible;maximum=std::max(maximum,int(budget.x));
+        }
+        if(tileSamples!=tilePixels*m_LastSamples)throw std::runtime_error("Adaptive tile budget not conserved");
+        allocated+=tileSamples;eligibleCount+=tilePixels;
+    }
+    std::cout<<"[Reflection Sampling Verify] adaptive="<<m_LastAdaptive<<" eligible="<<eligibleCount<<" samples="<<allocated<<" maximum="<<maximum<<" budget=OK"<<std::endl;
     float temporalError=0;size_t reused=0,rejected=0,hitRejected=0,boundary=0,hitAttempts=0,hitReused=0,validTaps=0,partialSupport=0,thresholdBoundaries=0;
     if(m_LastTemporal.previous && m_PreviousMean.size()!=count)
         throw std::runtime_error("Temporal history accepted without a completed predecessor");
@@ -395,6 +417,9 @@ void RoughReflectionFilter::ReadCompleted(){
                 {1,.7f,.05f},{1,.05f,.08f},{.85f,.05f,1},{1,.3f,.02f},{.05f,.8f,.25f}};
             if(status.x<0 || status.x>8 || !std::isfinite(status.x))throw std::runtime_error("Invalid diagnostic reason");
             expectedPresentation=glm::vec4(colors[int(status.x)],raw.a);
+        }else if(m_LastDisplay==4){
+            const float samples=data[count*9+i].x;
+            expectedPresentation=glm::vec4(samples==0?glm::vec3(.02f):glm::mix(glm::vec3(.03f,.12f,.8f),glm::vec3(1,.15f,.02f),std::clamp((samples-1)/7,0.f,1.f)),raw.a);
         }else if(m_LastDisplay==3){
             const auto spatial=data[count*6+i];
             if(spatial.a!=raw.a)throw std::runtime_error("Spatial-only receiver tag mismatch");
@@ -432,9 +457,9 @@ void RoughReflectionFilter::ReadCompleted(){
         std::ofstream temporalFile(m_LastDumpPath+".temporal.f32",std::ios::binary);
         temporalFile.write(reinterpret_cast<const char*>(data.data()+count*3),std::streamsize(count*sizeof(glm::vec4)));
         if(!temporalFile)throw std::runtime_error("Cannot write reflection temporal dump");
-        for(int output:{5,6,7,8}){
+        for(int output:{5,6,7,8,9}){
             if(output==6 && m_LastDisplay!=3)continue;
-            const char* suffix=output==5?".status.f32":output==6?".spatial.f32":output==7?".presentation.f32":".hit.f32";
+            const char* suffix=output==5?".status.f32":output==6?".spatial.f32":output==7?".presentation.f32":output==8?".hit.f32":".sampling.f32";
             std::ofstream file(m_LastDumpPath+suffix,std::ios::binary);
             file.write(reinterpret_cast<const char*>(data.data()+count*output),std::streamsize(count*sizeof(glm::vec4)));
             if(!file)throw std::runtime_error("Cannot write reflection diagnostic dump");
@@ -452,7 +477,7 @@ void RoughReflectionFilter::ReadCompleted(){
         }
         std::ofstream meta(m_LastDumpPath+".json");
         meta<<"{\"width\":"<<m_Extent.width<<",\"height\":"<<m_Extent.height
-            <<",\"samples\":"<<m_LastSamples<<",\"channels\":4,\"type\":\"float32-little-endian\",\"model\":\"GGX-NDF-Smith-correlated-Schlick-single-scatter\"}";
+            <<",\"adaptive_sampling\":"<<(m_LastAdaptive?"true":"false")<<",\"samples\":"<<m_LastSamples<<",\"channels\":4,\"type\":\"float32-little-endian\",\"model\":\"GGX-NDF-Smith-correlated-Schlick-single-scatter\"}";
         // Extend the metadata with the matrices used by this completed frame.
         meta.seekp(-1,std::ios::cur);
         meta<<",\"furnace\":"<<(m_LastFurnace?"true":"false")
@@ -523,6 +548,6 @@ void RoughReflectionFilter::InitializeHistory(const PhysicalDevice& physical){
 }
 
 void RoughReflectionFilter::SetDisplay(int mode){
-    if(mode<0 || mode>3)throw std::runtime_error("Reflection display must be 0..3");
+    if(mode<0 || mode>4)throw std::runtime_error("Reflection display must be 0..4");
     m_Display=mode;
 }

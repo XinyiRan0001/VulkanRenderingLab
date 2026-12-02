@@ -1102,7 +1102,7 @@ void main()
             vec4 sampled=(ray.filterSettings.y>.5 || ray.filterSettings.w>.5)?
                 texelFetch(filteredReflectionTexture,ivec2(gl_FragCoord.xy),0):
                 texelFetch(rawReflectionTexture,ivec2(gl_FragCoord.xy),0);
-            if(ray.filterSettings.w>.5 && ray.filterSettings.w<2.5){outColor=vec4(sampled.rgb,1);return;}
+            if(ray.filterSettings.w>.5 && (ray.filterSettings.w<2.5 || ray.filterSettings.w>3.5)){outColor=vec4(sampled.rgb,1);return;}
             rayRadiance=sampled.rgb;rayHit=sampled.a>0;
         }else rayRadiance=material.properties.w>3.5?
             TraceRoughReflection(fragWorldPosition,normal,viewDirection,roughness,mix(vec3(.04),baseColor,metallic),8u,false,0u,ivec2(gl_FragCoord.xy),rayHit,rayDistance):
@@ -1298,34 +1298,89 @@ vec4 ReflectionHitGuide(vec3 world,vec3 normal,vec3 viewDirection,out vec4 hitPo
 }
 layout(set=2,binding=3) uniform sampler2D roughNormal;
 layout(set=2,binding=4) uniform sampler2D roughDepth;
-layout(set=2,binding=5) uniform FilterCamera{mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;} filterCamera;
+layout(set=2,binding=5) uniform FilterCamera{
+    mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;
+    mat4 previousViewProjection;ivec4 temporal;vec4 displayRegion,hitMotion,previousCamera;ivec4 sampling;
+} filterCamera;
+layout(set=2,binding=13,rgba32f) uniform writeonly image2D samplingOutput;
+layout(set=2,binding=14) uniform sampler2D samplingHistory;
+layout(set=2,binding=15) uniform sampler2D samplingGeometry;
+shared uint samplingWeights[64];
+shared uint samplingEligible[64];
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
-    if(any(greaterThanEqual(pixel,filterCamera.size.xy)))return;
+    bool inside=all(lessThan(pixel,filterCamera.size.xy));
     vec4 outputValue=vec4(0),hitGuide=vec4(0),hitPosition=vec4(0);
-    vec4 guide=texelFetch(roughNormal,pixel,0);
-    float depth=texelFetch(roughDepth,pixel,0).r;
+    vec4 guide=inside?texelFetch(roughNormal,pixel,0):vec4(0);
+    float depth=inside?texelFetch(roughDepth,pixel,0).r:1;
+    vec3 world=vec3(0),normal=vec3(0);float roughness=0;
+    bool receiver=false;
     if(guide.w>0 && depth<1){
         vec2 uv=(vec2(pixel)+.5)/vec2(filterCamera.size.xy);
         vec4 view=filterCamera.inverseProjection*vec4(uv*2-1,depth,1);
         view/=view.w;
-        vec3 world=(filterCamera.inverseView*view).xyz;
-        vec3 normal=normalize(mat3(filterCamera.inverseView)*guide.xyz);
+        world=(filterCamera.inverseView*view).xyz;
+        normal=normalize(mat3(filterCamera.inverseView)*guide.xyz);
         // This demo's receivers are three fixed coplanar rectangles. Use the same
         // bounds as scene generation; other visible geometry must remain invalid.
         if(abs(world.y)<.002 && normal.y>.99 && world.x>=-4 && world.x<=4 && world.z>=-3 && world.z<=5){
-            float roughness=world.x< -1.33?.04:world.x<1.33?.27:.55;
+            roughness=world.x< -1.33?.04:world.x<1.33?.27:.55;
+            receiver=true;
+        }
+    }
+    uint samples=uint(abs(filterCamera.size.w)),weight=0u;
+    bool eligible=receiver && roughness>.1;
+    if(filterCamera.sampling.x!=0){
+        if(eligible){
+            // Importance uses only completed history, never this frame's samples.
+            // Spatial luminance variance is a noise/detail proxy, not temporal variance.
+            weight=8u;
+            if(filterCamera.sequence.w==0 && filterCamera.sequence.y!=0){
+                vec4 oldGeometry=texelFetch(samplingGeometry,pixel,0);
+                vec4 oldColor=texelFetch(samplingHistory,pixel,0);
+                bool valid=oldGeometry.w>0 && distance(oldGeometry.xyz,world)<.03 &&
+                    abs(abs(oldColor.a)-roughness)<.001;
+                float sum=0,second=0,count=0;
+                for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+                    ivec2 q=clamp(pixel+ivec2(x,y),ivec2(0),filterCamera.size.xy-1);
+                    vec4 c=texelFetch(samplingHistory,q,0);
+                    if(abs(abs(c.a)-roughness)>=.001)continue;
+                    float l=dot(max(c.rgb,vec3(0)),vec3(.2126,.7152,.0722));
+                    sum+=l;second+=l*l;count+=1;
+                }
+                float mean=sum/max(count,1.);
+                float variance=max(0.,second/max(count,1.)-mean*mean);
+                float contrast=clamp(sqrt(variance)/(mean+.02),0.,1.);
+                float uncertainty=valid?1.-clamp((oldGeometry.w-1.)/7.,0.,1.):1.;
+                weight=uint(clamp(1.+7.*contrast+5.*uncertainty+2.*roughness,1.,16.));
+            }
+        }
+        uint lane=gl_LocalInvocationIndex;
+        samplingWeights[lane]=weight;samplingEligible[lane]=eligible?1u:0u;
+        barrier(); // All lanes, including edge lanes, participate.
+        uint total=0u,prefix=0u,n=0u;
+        // Rotate integer rounding order each phase; keep the tile total exact.
+        uint rank=(lane+uint(filterCamera.sequence.x))%64u;
+        for(uint j=0u;j<64u;++j){
+            total+=samplingWeights[j];n+=samplingEligible[j];
+            if((j+uint(filterCamera.sequence.x))%64u<rank)prefix+=samplingWeights[j];
+        }
+        uint extra=n*(samples-1u);
+        if(eligible)samples=1u+extra*(prefix+weight)/max(total,1u)-extra*prefix/max(total,1u);
+    }
+    if(!inside)return;
+    imageStore(samplingOutput,pixel,vec4(eligible?float(samples):0.,float(weight),eligible?1.:0.,float(abs(filterCamera.size.w))));
+    if(receiver){
             vec3 radiance=vec3(0);
             bool hit=false;
             if(ray.settings.x>.5){
                 float distance;
                 radiance=TraceRoughReflection(world,normal,normalize(ubo.cameraPosition.xyz-world),
-                                              roughness,vec3(.75,.77,.8),uint(abs(filterCamera.size.w)),filterCamera.size.w<0,uint(filterCamera.sequence.x),pixel,hit,distance);
+                                              roughness,vec3(.75,.77,.8),samples,filterCamera.size.w<0,uint(filterCamera.sequence.x),pixel,hit,distance);
             }
             hitGuide=ray.settings.x>.5?
                 ReflectionHitGuide(world,normal,normalize(ubo.cameraPosition.xyz-world),hitPosition):vec4(0,0,0,-1);
             outputValue=vec4(radiance,hit?roughness:-roughness);
-        }
     }
     imageStore(roughRawOutput,pixel,outputValue);
     imageStore(roughHitOutput,pixel,hitGuide);

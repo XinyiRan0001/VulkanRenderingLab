@@ -1,11 +1,13 @@
 param([switch]$Baseline,[ValidateRange(1,256)][int]$Samples=1,
       [ValidateSet('nearest','bilinear')][string]$History='nearest',
       [ValidateSet('auto','on','off')][string]$Support='auto',
-      [ValidateSet('result','history','rejection','split')][string]$View='result')
+      [ValidateSet('result','history','rejection','split','samples')][string]$View='result',
+      [switch]$Adaptive)
 $ErrorActionPreference='Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     $mode=if($Baseline){'off'}else{'on'}
-    & .\build\Release\VulkanRenderingLab.exe --reflection-motion-scene --reflection-hit-reprojection $mode --reflection-history-sampling $History --reflection-history-support $Support --reflection-samples $Samples --reflection-view $View
+    $sampling=if($Adaptive){'on'}else{'off'}
+    & .\build\Release\VulkanRenderingLab.exe --reflection-motion-scene --reflection-hit-reprojection $mode --reflection-history-sampling $History --reflection-history-support $Support --reflection-samples $Samples --reflection-view $View --reflection-adaptive $sampling
     if($LASTEXITCODE -ne 0){throw 'Reflection motion experiment failed'}
 } finally {Pop-Location}
