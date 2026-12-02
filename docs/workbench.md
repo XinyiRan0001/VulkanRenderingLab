@@ -113,3 +113,13 @@ The 2026-12-02 run passed all of these checks, all 19 CTest targets and the lega
 In **Rough reflections**, select **Filtered / 1 spp**, then **Unlock animation** and enable **Motion temporal history**. Orbit the camera to inspect stability while both the view and the character change. This feeds the filtered output; Raw continues to display the original samples. The mode reprojects static floor receivers, rejects reflected-hit changes, clips history to the current neighborhood, and caps each pixel at eight frames. Reflected objects are not motion-tracked, so rapid movement can still leave residual lag.
 
 Fixed-pose comparison buttons and guided sampling/filtering steps disable temporal history to retain their spatial-only comparison. AO/window rebuilds preserve the selected mode and start fresh history. Reset showcase restores temporal history off. See [technical details and repeatable validation](reflection-reprojection.md).
+
+The reflection display selector adds **History length**, **History rejection**,
+and **Raw | Spatial | Temporal**. The first two show actual temporal-stage age
+and rejection state; the inspector explains their colors. The split view marks
+three equal regions of the current viewport: raw samples, spatial-only filtering,
+and temporal plus spatial filtering. It adds filter work, so its timing includes
+comparison overhead. These views override Raw/Filtered selection on reflection
+receivers; keep Reflections on and use the final shaded scene. Selecting a view
+does not enable temporal history. Fixed-pose presets restore Shaded result, while
+AO/window rebuilds preserve the selected view. See the [diagnostic reference](reflection-reprojection.md#history-diagnostics-and-same-frame-comparison).

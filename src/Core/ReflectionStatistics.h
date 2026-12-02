@@ -4,6 +4,6 @@
 // separate: live controls can change before a new GPU timing result arrives.
 struct RoughReflectionReport {
     bool available=false, enabled=false, filtered=false, temporal=false, reprojection=false, timingValid=false;
-    int samples=0;
+    int samples=0,display=0;
     double traceMs=0, spatialMs=0, temporalMs=0, totalMs=0;
 };

@@ -27,6 +27,7 @@ struct WorkbenchState {
     bool culling = true, occlusion = true, denoising = true;
     int view = 0, shadow = 3, aoSamples = 32, reflectionSamples = 8;
     float radius = .5f, bias = .025f;
+    int reflectionDisplay = 0;
     bool reflectionTemporal = false;
     bool help = false, visibilityInspector = false, roughPoseLocked = false;
     int inspectorGroup = 0, inspectorInstance = -1, inspectorMip = 0;

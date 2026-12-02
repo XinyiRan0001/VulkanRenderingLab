@@ -14,6 +14,7 @@ class RayQueryReflections
     void Build(const MeshData &, bool verify, const Buffer *deformed = nullptr, uint32_t dynamicVertexCount = UINT32_MAX, bool splitBlas = false, bool deviceLocalTriangles = false);
     void Update();
     void SetFilterImages(VkImageView raw,VkImageView filtered,VkSampler sampler);
+    void SetPresentation(int mode){m_Presentation=mode;}
     void SetFiltered(bool value) { m_Filtered=value; }
     bool Filtered() const { return m_Filtered; }
     bool HasFilter() const { return m_HasFilter; }
@@ -101,7 +102,7 @@ class RayQueryReflections
     VkAccelerationStructureGeometryKHR Instances() const;
     bool Accept(const Triangle &, glm::vec2 bary) const;
     bool m_Enabled = true, m_Stylized = true;
-    int m_Debug = 0;
+    int m_Debug = 0,m_Presentation=0;
     PFN_vkCreateAccelerationStructureKHR m_Create = nullptr;
     PFN_vkDestroyAccelerationStructureKHR m_Destroy = nullptr;
     PFN_vkGetAccelerationStructureBuildSizesKHR m_Sizes = nullptr;

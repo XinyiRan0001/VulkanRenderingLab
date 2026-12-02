@@ -5,18 +5,27 @@ layout(binding=1,rgba32f) uniform image2D pingImage;
 layout(binding=2,rgba32f) uniform image2D filteredImage;
 layout(binding=3) uniform sampler2D normalTexture;
 layout(binding=4) uniform sampler2D depthTexture;
-layout(binding=5) uniform FilterCamera{mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;} filterCamera;
+layout(binding=5) uniform FilterCamera{
+    mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;
+    mat4 previousViewProjection;ivec4 temporal;vec4 displayRegion;
+} filterCamera;
 layout(binding=7) uniform sampler2D hitTexture;
 layout(binding=8) uniform sampler2D accumulatedTexture;
+layout(binding=9,rgba32f) uniform image2D spatialOnlyImage;
+layout(binding=10) uniform sampler2D statusTexture;
+layout(binding=11,rgba32f) uniform writeonly image2D presentationImage;
 layout(push_constant) uniform Filter{int stepSize;} spatial;
 vec4 readSource(ivec2 pixel){
+    if(spatial.stepSize==-1)return imageLoad(rawImage,pixel);
     if(spatial.stepSize==1)return texelFetch(accumulatedTexture,pixel,0);
+    if(spatial.stepSize==-2)return imageLoad(spatialOnlyImage,pixel);
     if(spatial.stepSize==2)return imageLoad(filteredImage,pixel);
     return imageLoad(pingImage,pixel);
 }
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy),size=imageSize(rawImage);
     if(any(greaterThanEqual(pixel,size)))return;
+    if(spatial.stepSize<0 && filterCamera.temporal.y!=3)return;
     vec4 center=readSource(pixel),result=center;
     if(abs(center.a)>.1){
         vec4 guide=texelFetch(normalTexture,pixel,0);
@@ -24,7 +33,7 @@ void main(){
         vec3 sum=vec3(0);float total=0;
         const float kernel[5]=float[](1,4,6,4,1);
         for(int y=-2;y<=2;++y)for(int x=-2;x<=2;++x){
-            ivec2 other=pixel+ivec2(x,y)*spatial.stepSize;
+            ivec2 other=pixel+ivec2(x,y)*abs(spatial.stepSize);
             if(any(lessThan(other,ivec2(0))) || any(greaterThanEqual(other,size)))continue;
             vec4 sampleValue=readSource(other);
             // Alpha is the exact receiver roughness tag; no cross-panel blending.
@@ -56,6 +65,24 @@ void main(){
         if(total>0)result.rgb=sum/total;
     }
     // Sharp receivers and invalid pixels are copied exactly at every scale.
-    if(spatial.stepSize==2)imageStore(pingImage,pixel,result);
+    if(abs(spatial.stepSize)==2)imageStore(pingImage,pixel,result);
+    else if(spatial.stepSize<0)imageStore(spatialOnlyImage,pixel,result);
     else imageStore(filteredImage,pixel,result);
+    if(spatial.stepSize==4){
+        int mode=filterCamera.temporal.y;
+        vec4 presented=result,status=texelFetch(statusTexture,pixel,0);
+        if(mode==1){
+            float cap=filterCamera.temporal.x!=0?8.:64.;
+            presented.rgb=status.x==8?mix(vec3(.02,.12,.8),vec3(1,.85,.05),clamp((status.y-1)/(cap-1),0.,1.)):vec3(.08);
+        }else if(mode==2){
+            const vec3 colors[9]=vec3[](vec3(0),vec3(.08),vec3(.25),vec3(.15,.35,1),
+                vec3(1,.7,.05),vec3(1,.05,.08),vec3(.85,.05,1),vec3(1,.3,.02),vec3(.05,.8,.25));
+            presented.rgb=colors[clamp(int(status.x),0,8)];
+        }else if(mode==3){
+            // Three screen regions of the same frame; no UV rescaling or extra rays.
+            float x=(float(pixel.x)+.5-filterCamera.displayRegion.x)/filterCamera.displayRegion.z;
+            presented=x<1./3.?imageLoad(rawImage,pixel):x<2./3.?imageLoad(spatialOnlyImage,pixel):result;
+        }
+        imageStore(presentationImage,pixel,presented);
+    }
 }

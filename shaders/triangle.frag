@@ -1099,9 +1099,10 @@ void main()
     vec3 rayRadiance=vec3(0);bool rayHit=false;float rayDistance=0;
     if(useRay){
         if(material.properties.w>3.5 && ray.filterSettings.x>.5){
-            vec4 sampled=ray.filterSettings.y>.5?
+            vec4 sampled=(ray.filterSettings.y>.5 || ray.filterSettings.w>.5)?
                 texelFetch(filteredReflectionTexture,ivec2(gl_FragCoord.xy),0):
                 texelFetch(rawReflectionTexture,ivec2(gl_FragCoord.xy),0);
+            if(ray.filterSettings.w>.5 && ray.filterSettings.w<2.5){outColor=vec4(sampled.rgb,1);return;}
             rayRadiance=sampled.rgb;rayHit=sampled.a>0;
         }else rayRadiance=material.properties.w>3.5?
             TraceRoughReflection(fragWorldPosition,normal,viewDirection,roughness,mix(vec3(.04),baseColor,metallic),8u,false,0u,ivec2(gl_FragCoord.xy),rayHit,rayDistance):

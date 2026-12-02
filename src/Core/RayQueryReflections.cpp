@@ -101,7 +101,7 @@ void RayQueryReflections::Release()
 }
 void RayQueryReflections::Update()
 {
-    glm::vec4 settings[2]={{m_Enabled ? (m_Stylized ? 2.f : 1.f) : 0.f, float(m_Debug), .002f, 100.f},{m_HasFilter?1.f:0.f,m_Filtered?1.f:0.f,m_SplitBlas?1.f:0.f,0}};
+    glm::vec4 settings[2]={{m_Enabled ? (m_Stylized ? 2.f : 1.f) : 0.f, float(m_Debug), .002f, 100.f},{m_HasFilter?1.f:0.f,m_Filtered?1.f:0.f,m_SplitBlas?1.f:0.f,float(m_Presentation)}};
     m_Settings->UploadData(&settings, sizeof(settings));
 }
 void RayQueryReflections::Submit(const std::function<void(VkCommandBuffer)> &record)

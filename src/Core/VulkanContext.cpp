@@ -1244,7 +1244,7 @@ m_GraphicsPipeline =
         m_RoughFilter=std::make_unique<RoughReflectionFilter>(*m_PhysicalDevice,*m_LogicalDevice,m_Swapchain->GetExtent(),
             m_DescriptorSetLayout->GetHandle(),m_Reflections->Layout(),m_ScenePrepass->NormalView(),
             m_ScenePrepass->DepthView(),m_ScenePrepass->Sampler(),verifyRay);
-        m_Reflections->SetFilterImages(m_RoughFilter->RawView(),m_RoughFilter->FilteredView(),m_ScenePrepass->Sampler());
+        m_Reflections->SetFilterImages(m_RoughFilter->RawView(),m_RoughFilter->PresentationView(),m_ScenePrepass->Sampler());
     }
     if (m_HiZ) m_HiZInspector=std::make_unique<HiZInspector>(*m_PhysicalDevice,*m_LogicalDevice,m_RenderPass->GetHandle(),m_Swapchain->GetExtent(),*m_HiZ,*m_GpuCulling,combinedMesh);
     if(m_GpuCulling) {
@@ -3887,6 +3887,13 @@ void VulkanContext::UpdateUniformBuffer()
     }
     const auto& cullingCamera = m_CullingFrozen ? m_FrozenCamera : ubo;
     if(m_ScenePrepass) m_ScenePrepass->Update(ubo,!m_CullingFrozen);
+    if(m_RoughFilter && m_Workbench){
+        int width=0,height=0;glfwGetWindowSize(m_Window.GetHandle(),&width,&height);
+        if(width>0 && height>0){
+            const auto region=Workbench::Viewport(width,height);
+            m_RoughFilter->SetDisplayRegion(region*glm::vec4(float(Extent().width)/width,float(Extent().height)/height,float(Extent().width)/width,float(Extent().height)/height));
+        }
+    }
     if(m_RoughFilter)m_RoughFilter->Update(ubo,
         glm::vec4(float(m_AnimationClip),m_CharacterControl?float(m_CharacterControl->Current().poseRevision):m_AnimationTime,m_AnimationControls.dual?1.f:0.f,m_AnimationControls.surface?1.f:0.f),
         glm::ivec4(m_Reflections->Enabled()?1:0,m_Reflections->Filtered()?1:0,m_Reflections->Debug(),0));
@@ -4134,6 +4141,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const auto controllerState=m_CharacterControl?m_CharacterControl->Snapshot():CharacterLocomotion::State{};
     const auto controlInput=m_ControlTestInput;const bool controlOverride=m_ControlTestOverride,controlDebug=m_ControlDebug;
     const auto animation=m_AnimationControls;
+    const int rayDisplay=m_RoughFilter?m_RoughFilter->Display():0;
     const bool rayReprojection=m_RoughFilter && m_RoughFilter->Reprojection();
     const bool rayTemporal=m_RoughFilter && m_RoughFilter->TemporalEnabled();
     const bool rayFurnace=m_RoughFilter && m_RoughFilter->Furnace();
@@ -4142,7 +4150,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const bool rayFiltered=!m_Reflections || m_Reflections->Filtered();
     const bool rayStylized=m_Reflections && m_Reflections->Stylized();
     const bool rayEnabled=m_Reflections && m_Reflections->Enabled();const int rayDebug=m_Reflections?m_Reflections->Debug():0;
-    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
+    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
         std::apply([&](const auto&... member) { ((context.*(member.first)=member.second),...); },fields);
         context.m_CommandManager->SetSkyboxEnabled(context.m_EnableSkybox);
         context.ConfigureAo(ao.x,ao.y,int(ao.z),planeAware);
@@ -4158,7 +4166,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
         context.m_ControlTestInput=controlInput;context.m_ControlTestOverride=controlOverride;context.m_ControlDebug=controlDebug;
         if(context.m_AnimationRig){context.m_AnimationControls=animation;context.m_AnimationControls.scrubbing=false;context.m_AnimationControls.modeDirty=context.m_AnimationControls.discontinuity=true;}
         if(context.m_Reflections){context.SetRayReflections(rayEnabled,rayDebug);context.m_Reflections->SetStylized(rayStylized);context.m_Reflections->SetFiltered(rayFiltered);}
-        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);}
+        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);context.SetReflectionDisplay(rayDisplay);}
     };
 }
 
@@ -4278,6 +4286,12 @@ void VulkanContext::ConfigureReflectionSampling(int samples,const std::string& d
     }
 }
 
+void VulkanContext::SetReflectionDisplay(int mode){
+    if(mode<0 || mode>3)throw std::runtime_error("Reflection display must be 0..3");
+    if(m_RoughFilter)m_RoughFilter->SetDisplay(mode);
+    if(m_Reflections)m_Reflections->SetPresentation(mode);
+    if(m_WorkbenchState)m_WorkbenchState->reflectionDisplay=mode;
+}
 void VulkanContext::SetReflectionReprojection(bool enabled){
     if(m_RoughFilter)m_RoughFilter->SetReprojection(enabled);
 }
@@ -4477,7 +4491,7 @@ RoughReflectionReport VulkanContext::GetRoughReflectionReport() const {
     if(!m_RoughFilter || !m_Reflections) return report;
     report.available=true; report.enabled=m_Reflections->Enabled(); report.filtered=m_Reflections->Filtered();
     report.temporal=m_RoughFilter->TemporalEnabled(); report.samples=m_RoughFilter->Samples();
-    report.reprojection=m_RoughFilter->Reprojection();
+    report.reprojection=m_RoughFilter->Reprojection();report.display=m_RoughFilter->Display();
     report.timingValid=m_Renderer->HasTiming();
     if(report.timingValid) {
         const auto& timing=m_Renderer->LastTiming();

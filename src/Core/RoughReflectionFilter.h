@@ -16,6 +16,9 @@ public:
                           VkImageView normal,VkImageView depth,VkSampler,bool verify=false);
     ~RoughReflectionFilter();
     void Update(const UniformBufferObject&,glm::vec4 pose,glm::ivec4 renderState);
+    void SetDisplay(int mode);
+    int Display() const {return m_Display;}
+    void SetDisplayRegion(glm::vec4 region){m_DisplayRegion=region;}
     void SetTemporal(bool enabled){m_History.SetEnabled(enabled);}
     void SetReprojection(bool enabled){m_Reprojection=enabled;}
     bool Reprojection() const {return m_Reprojection;}
@@ -32,6 +35,7 @@ public:
     void ReadCompleted();
     void MarkSubmitted(){
         m_LastReprojection=m_PreparedReprojection;
+        m_LastDisplay=m_PreparedDisplay;m_LastDisplayRegion=m_PreparedDisplayRegion;
         m_LastPreviousViewProjection=m_PreviousViewProjection;
         m_PreviousViewProjection=m_LastCamera.proj*m_LastCamera.view;
         m_LastTemporal=m_History.Current();m_History.Submit();m_Pending=bool(m_Readback);
@@ -40,11 +44,14 @@ public:
     void Record(VkCommandBuffer,VkDescriptorSet camera,VkDescriptorSet rays,VkQueryPool) const;
     VkImageView RawView() const { return m_Raw->GetView(); }
     VkImageView FilteredView() const { return m_Filtered->GetView(); }
+    VkImageView PresentationView() const { return m_Presentation->GetView(); }
 private:
     const LogicalDevice& m_Device;
     VkExtent2D m_Extent;
-    std::unique_ptr<Image> m_Raw,m_Ping,m_Filtered,m_HitGuide,m_Accumulated,m_HistoryImage,m_Geometry,m_PreviousGeometry,m_PreviousHitGuide;
+    std::unique_ptr<Image> m_Raw,m_Ping,m_Filtered,m_HitGuide,m_Accumulated,m_HistoryImage,m_Geometry,m_PreviousGeometry,m_PreviousHitGuide,m_Status,m_SpatialOnly,m_Presentation;
     std::unique_ptr<Buffer> m_Camera,m_Readback;
+    int m_Display=0,m_PreparedDisplay=0,m_LastDisplay=0;
+    glm::vec4 m_DisplayRegion{},m_PreparedDisplayRegion{},m_LastDisplayRegion{};
     bool m_Reprojection=false,m_PreparedReprojection=false,m_LastReprojection=false;
     glm::mat4 m_PreviousViewProjection{1},m_LastPreviousViewProjection{1};
     bool m_Pending=false,m_HitGuidance=true;

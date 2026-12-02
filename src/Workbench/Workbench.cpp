@@ -216,6 +216,16 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             else ImGui::TextWrapped("Preset buttons pin the same pose for comparison.");
             ImGui::TextWrapped("Raw selects the source image. Spatial and temporal/history passes still execute.");
             ImGui::Separator();
+            ImGui::SetNextItemWidth(-1);
+            if(ImGui::Combo("##reflection-display",&state.reflectionDisplay,"Shaded result\0History length\0History rejection\0Raw | Spatial | Temporal\0")){
+                state.view=0;context.ConfigurePrepass(state.ao?7:0,10.f);
+                context.SetReflectionDisplay(state.reflectionDisplay);
+            }
+            if(state.reflectionDisplay==1) ImGui::TextWrapped("Blue to yellow: reused history age, capped at 8 in motion mode (64 static). Gray: no reused history.");
+            if(state.reflectionDisplay==2){
+                ImGui::TextWrapped("Green: reused. Blue: reset. Amber: outside. Red: receiver. Magenta: roughness. Orange: reflected hit. Gray: disabled/sharp. Black: invalid.");
+            }
+            if(state.reflectionDisplay==3) ImGui::TextWrapped("Left: raw. Center: spatial only. Right: temporal + spatial. Same frame and samples; adds spatial filter work.");
             if(ImGui::Checkbox("Motion temporal history",&state.reflectionTemporal)){
                 context.SetReflectionReprojection(true);
                 context.SetReflectionTemporal(state.reflectionTemporal);
@@ -328,6 +338,18 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     // Only this title strip captures input; the scene below stays interactive.
     Panel("Viewport title", {left,top}, {std::max(1.f,w-left-right),34},ImGuiWindowFlags_NoScrollbar);
     ImGui::TextUnformatted(SceneName(state.scene)); ImGui::SameLine(); ImGui::TextColored(accent," / LIVE"); ImGui::End();
+    if(state.scene==1 && state.reflectionDisplay==3){
+        const auto region=Viewport(int(w),int(h));
+        const char* names[]={"RAW","SPATIAL ONLY","TEMPORAL + SPATIAL"};
+        auto* overlay=ImGui::GetForegroundDrawList();
+        for(int i=0;i<3;++i){
+            const ImVec2 p(region.x+region.z*i/3+8,region.y+8);
+            const auto text=ImGui::CalcTextSize(names[i]);
+            overlay->AddRectFilled({p.x-4,p.y-3},{p.x+text.x+4,p.y+text.y+3},IM_COL32(12,18,24,225));
+            overlay->AddText(p,IM_COL32(230,245,245,255),names[i]);
+            if(i>0)overlay->AddLine({region.x+region.z*i/3,region.y},{region.x+region.z*i/3,region.y+region.w},IM_COL32(60,220,200,190));
+        }
+    }
     Panel("Profiler", {left,h-bottom}, {std::max(1.f,w-left-right),bottom});
     if (valid) {
         m_MeanTotal=m_MeanTotal==0?timing.totalGpuMs:m_MeanTotal*.92+timing.totalGpuMs*.08;

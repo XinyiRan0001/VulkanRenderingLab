@@ -113,3 +113,65 @@ still leave lag or residual trails. Similar-distance surfaces can pass rejection
 Nearest lookup and RGB clipping can shimmer or lose detail. Arbitrary moving
 receivers, reflection-space motion, moments/variance filtering and unbiased
 temporal reconstruction require further work.
+
+## History diagnostics and same-frame comparison
+
+The rough-reflection inspector provides **Shaded result**, **History length**,
+**History rejection**, and **Raw | Spatial | Temporal**. Diagnostic views override
+the Raw/Filtered output selector on reflection receivers. Turn on reflections and
+return to final shading if a separate scene diagnostic is active. The history
+switch stays explicit: selecting a diagnostic does not enable accumulation.
+
+History length maps accepted age from blue to yellow (eight frames in motion
+mode, 64 in static mode); gray means no history was reused this frame. Rejection
+colors encode the first failing test in the temporal compute stage:
+
+| Code | Meaning | Color |
+| ---: | --- | --- |
+| 0 | Invalid receiver | Black |
+| 1 | Sharp receiver, copied exactly | Dark gray |
+| 2 | Temporal history disabled | Gray |
+| 3 | First frame or whole-frame reset | Blue |
+| 4 | Previous projection outside the frustum | Amber |
+| 5 | Missing or mismatched receiver world position | Red |
+| 6 | Roughness tag mismatch | Magenta |
+| 7 | Reflected hit normal/distance/classification changed | Orange |
+| 8 | History accepted | Green |
+
+The split view divides the visible viewport into three equal vertical regions;
+it does not repeat or rescale the camera image. Left uses current raw samples,
+center runs the spatial filter directly on those samples, and right filters the
+temporal result. All three share the same frame, rays, lighting and pose. With
+temporal history disabled, center and right use equivalent filtering. Workbench
+labels and separators identify each region. Fixed-pose comparison presets return
+to Shaded result; window/AO rebuilds preserve the chosen diagnostic and reset
+history. Reset showcase clears the diagnostic selection.
+
+The spatial-only branch uses three additional filter dispatches in split mode.
+They return immediately in other views. Three more full-resolution RGBA32F
+images store status/age/tag, spatial-only output and presentation (48 bytes per
+pixel beyond the motion-history images). The presentation write and status write
+remain active outside split mode; their cost belongs to the existing spatial and
+temporal intervals. Split timings include the extra filtering and are not normal
+rendering benchmarks.
+
+```powershell
+.\build\Release\VulkanRenderingLab.exe --rough-reflection-scene `
+  --animated-scene assets/models/character/character.glb --animation Hello `
+  --paused --reflection-samples 1 --reflection-temporal on `
+  --reflection-temporal-mode motion --reflection-view rejection
+.\tools\verify-reflection-diagnostics.ps1
+```
+
+`--reflection-view` accepts `result`, `history`, `rejection` and `split`. Readback
+verification independently checks rejection codes, age/tag preservation,
+diagnostic colors and each split pixel's selected HDR source. The eight-case
+script covers moving views, disabled history, static history, odd dimensions,
+window resize and AO-resolution rebuilds. It compares raw, temporal, filtered and
+status dumps byte-for-byte across the four views, and checks that spatial-only
+equals temporal-disabled filtering while differing from active temporal output.
+Vulkan synchronization validation is enabled throughout. Artifacts are written
+below `build/reflection-diagnostics-validation`; status dumps contain four
+float32 channels `(reason, age, 0, roughnessTag)`. Spatial-only dumps are emitted
+only in split mode. The workbench regression additionally captures all three
+diagnostics and checks persistence and reset behavior.
