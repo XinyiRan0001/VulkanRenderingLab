@@ -140,6 +140,9 @@ int main(int argc, char **argv)
         bool mirrorStyles=true, roughRayScene=false, reflectionDenoise=true, reflectionHitGuidance=true;
         int reflectionSamples=8,reflectionDisplay=0;
         bool reflectionMotionScene=false,reflectionHitReprojection=false,reflectionHitCycle=false,reflectionHistoryBilinear=false,reflectionHistoryCycle=false,reflectionObjectStep=false;
+        int reflectionHistorySupport=-1;
+        bool reflectionSupportCycle=false,reflectionFixedPhase=false;
+        std::vector<int> reflectionDumpFrames;
         float reflectionObjectOffset=std::numeric_limits<float>::quiet_NaN();
         std::string reflectionMotionTiming;
         bool reflectionReference=false, reflectionFurnace=false, reflectionTemporal=false, reflectionReprojection=false, reflectionTemporalCycle=false;
@@ -173,6 +176,23 @@ int main(int argc, char **argv)
                 const std::string value=argv[++i];
                 if(value!="nearest" && value!="bilinear")throw std::runtime_error("History sampling must be nearest|bilinear");
                 reflectionHistoryBilinear=value=="bilinear";continue;
+            }
+            if(option=="--reflection-history-support" && i+1<argc){
+                const std::string value=argv[++i];
+                if(value!="auto" && value!="on" && value!="off")throw std::runtime_error("History support must be auto|on|off");
+                reflectionHistorySupport=value=="auto"?-1:value=="on"?1:0;continue;
+            }
+            if(option=="--reflection-fixed-phase"){reflectionFixedPhase=true;continue;}
+            if(option=="--reflection-support-cycle-test"){reflectionSupportCycle=true;continue;}
+            if(option=="--reflection-dump-frames" && i+1<argc){
+                std::istringstream list(argv[++i]);std::string value;
+                while(std::getline(list,value,',')){
+                    size_t parsed=0;const int frame=std::stoi(value,&parsed);
+                    if(parsed!=value.size() || frame<1)throw std::runtime_error("Dump frames must be positive integers");
+                    reflectionDumpFrames.push_back(frame);
+                }
+                if(reflectionDumpFrames.empty())throw std::runtime_error("Dump frames cannot be empty");
+                continue;
             }
             if(option=="--reflection-history-cycle-test"){reflectionHistoryCycle=true;continue;}
             if(option=="--reflection-object-step-test"){reflectionObjectStep=true;continue;}
@@ -517,7 +537,7 @@ int main(int argc, char **argv)
                 throw std::runtime_error(
                     "Usage: VulkanRenderingLab [--workbench | --no-workbench] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
                     "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
-                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-view result|history|rejection|split] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
+                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-view result|history|rejection|split] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
                     "[--leg-ik left|right|both|walk|control] [--leg-ik-cycle-test] [--walk-controls-test] [--character-control-test] [--pose-panel-test] [--show-bones] [--animation name] [--animation-time seconds] [--skinning linear|dual-quaternion] "
                     "[--skinning-normals surface|transformed] "
@@ -669,13 +689,17 @@ int main(int argc, char **argv)
             reflectionSamples=256;reflectionDenoise=false;reflectionTemporal=false;paused=true;cameraSweep=0;
             if(!animatedPath.empty() && animationFrozen<0)animationFrozen=.52f;
         }
-        if(reflectionMotionScene && (!animatedPath.empty() || workbench || !reflectionReprojection || cameraSweep!=0 || !paused || !rayTimingPath.empty()))throw std::runtime_error("Rigid reflection experiment requires fixed camera/light, motion temporal mode, no character/workbench/ray timing");
+        if(reflectionMotionScene && (!animatedPath.empty() || workbench || (!reflectionReprojection && (!std::isfinite(reflectionObjectOffset) || reflectionHitReprojection)) || cameraSweep!=0 || !paused || !rayTimingPath.empty()))throw std::runtime_error("Rigid reflection experiment requires fixed camera/light, motion temporal mode, no character/workbench/ray timing");
         if(reflectionMotionScene && (temporalAo || prepassMode==8))throw std::runtime_error("Rigid reflection experiment does not supply primary vertex motion; temporal AO/motion view are unavailable");
         if(reflectionHitCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("Hit cycle requires rigid motion scene and --frames >=12");
+        if(reflectionSupportCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("Support cycle requires rigid scene and --frames >=12");
+        if((reflectionHistorySupport>=0 || reflectionFixedPhase) && !reflectionMotionScene)throw std::runtime_error("Support/fixed phase options require rigid experiment");
+        if(reflectionFixedPhase && (!frameLimit || !std::isfinite(reflectionObjectOffset)))throw std::runtime_error("Fixed phase requires bounded frames and held object offset");
+        if(!reflectionDumpFrames.empty() && (reflectionDump.empty() || !frameLimit || *std::max_element(reflectionDumpFrames.begin(),reflectionDumpFrames.end())>frameLimit))throw std::runtime_error("Selected dumps require a prefix and frames within the bounded run");
         if(reflectionHistoryCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("History cycle requires rigid motion scene and --frames >=12");
         if(reflectionObjectStep && (!reflectionMotionScene || frameLimit<8 || std::isfinite(reflectionObjectOffset)))throw std::runtime_error("Object step requires rigid motion scene, --frames >=8 and no fixed offset");
         if((reflectionHitReprojection || reflectionHistoryBilinear || !reflectionMotionTiming.empty() || std::isfinite(reflectionObjectOffset)) && !reflectionMotionScene)throw std::runtime_error("Rigid reflection options require --reflection-motion-scene");
-        if(!reflectionMotionTiming.empty() && (!frameLimit || verifyRay || resizeAfter || aoResolutionCycle || reflectionHitCycle || reflectionHistoryCycle || reflectionObjectStep))throw std::runtime_error("Rigid timing requires bounded frames without validation readback or rebuilding");
+        if(!reflectionMotionTiming.empty() && (!frameLimit || verifyRay || resizeAfter || aoResolutionCycle || reflectionHitCycle || reflectionHistoryCycle || reflectionObjectStep || reflectionSupportCycle || reflectionFixedPhase))throw std::runtime_error("Rigid timing requires bounded frames without validation readback or rebuilding");
         if(reflectionTemporalCycle && (!roughRayScene || frameLimit<8))throw std::runtime_error("Reflection temporal cycle requires rough scene and --frames >=8");
         if(reflectionSamples<1 || reflectionSamples>256)throw std::runtime_error("Reflection samples must be 1..256");
         if(!reflectionDump.empty() && (!roughRayScene || !verifyRay))throw std::runtime_error("Reflection dumps require rough scene and --verify-ray-query");
@@ -694,7 +718,7 @@ int main(int argc, char **argv)
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
                                                           aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide,splitRayBlas,deviceLocalRayTriangles,deviceLocalSkinningOutput,deviceLocalSkinningInput,deviceLocalSkinningDelta,reflectionMotionScene);
-            if(reflectionMotionScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);}
+            if(reflectionMotionScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);result->SetReflectionHistorySupport(reflectionHistorySupport);result->SetReflectionFixedPhase(reflectionFixedPhase);}
             if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionDisplay(reflectionDisplay);result->SetReflectionReprojection(reflectionReprojection);result->SetReflectionTemporal(reflectionTemporal);}
             if (!animatedPath.empty())
             {
@@ -938,6 +962,11 @@ int main(int argc, char **argv)
                 const float time=frameLimit?float(frames)/60.f:float(glfwGetTime());
                 const float offset=reflectionObjectStep?(frames<4?-2.f:.5f):std::isfinite(reflectionObjectOffset)?reflectionObjectOffset:.7f*std::sin(time*2.094395102f);
                 context->SetReflectionObjectOffset(offset);
+                if(reflectionSupportCycle){
+                    const int expected=frames<4?0:frames<8?1:-1;
+                    if(frames==0 || frames==4 || frames==8)context->SetReflectionHistorySupport(expected);
+                    if(context->GetRoughReflectionReport().supportPolicy!=expected)throw std::runtime_error("Support policy lost through rebuilding");
+                }
                 if(reflectionHistoryCycle){
                     const bool expected=frames<4 || frames>=8;
                     if(frames==0 || frames==4 || frames==8)context->SetReflectionHistoryBilinear(expected);
@@ -949,6 +978,11 @@ int main(int argc, char **argv)
                     if(context->GetRoughReflectionReport().hitReprojection!=expected)
                         throw std::runtime_error("Rigid hit reprojection mode was not preserved through rebuilding");
                 }
+            }
+            if(!reflectionDumpFrames.empty()){
+                const bool selected=std::find(reflectionDumpFrames.begin(),reflectionDumpFrames.end(),frames+1)!=reflectionDumpFrames.end();
+                context->ConfigureReflectionSampling(reflectionSamples,selected?reflectionDump+".frame"+std::to_string(frames+1):"",reflectionFurnace);
+                if(selected && !capturePath.empty())context->CaptureNextFrame(capturePath+".frame"+std::to_string(frames+1)+".png");
             }
             context->AdvanceAnimation(characterControlTest?1./30.:frameLimit?(frames?1./60.:0.):deltaTime);
             if(walkControlsTest){

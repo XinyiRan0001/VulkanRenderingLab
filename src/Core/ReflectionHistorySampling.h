@@ -24,7 +24,7 @@ inline int ValidateReflectionHistoryTap(const ReflectionHistoryQuery& q,const Re
 // Independent CPU reference: no clamped/duplicated border taps, and rejected
 // colors never enter the sum. Effective age retains only valid kernel support.
 template<class Fetch>
-ReflectionHistoryGather GatherReflectionHistory(const ReflectionHistoryQuery& q,Fetch fetch){
+ReflectionHistoryGather GatherReflectionHistory(const ReflectionHistoryQuery& q,Fetch fetch,bool supportAware=true){
     ReflectionHistoryGather result;
     if(q.size.x<=0 || q.size.y<=0 || !glm::all(glm::greaterThanEqual(q.uv,glm::vec2(0))) ||
        !glm::all(glm::lessThan(q.uv,glm::vec2(1))))return result;
@@ -52,7 +52,7 @@ ReflectionHistoryGather GatherReflectionHistory(const ReflectionHistoryQuery& q,
     }
     if(result.support>1e-6f){
         result.color=sum/result.support;
-        result.age=std::min(1+ageSum,8.f);result.reason=8;
+        result.age=std::min(1+(supportAware?ageSum:ageSum/result.support),8.f);result.reason=8;
     }
     return result;
 }

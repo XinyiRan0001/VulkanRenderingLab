@@ -79,6 +79,7 @@ void main(){
             vec3 historyColor=previous.rgb;
             float historyAge=oldGeometry.w,weightSum=0;
             bool bilinear=hitPath>0 && camera.temporal.z!=0;
+            bool supportAware=hitPath>0 && camera.temporal.w!=0;
             bool sameHit=(hit.w<0 && oldHit.w<0) ||
                 (hit.w>0 && oldHit.w>0 && dot(hit.xyz,oldHit.xyz)>.95 && abs(hit.w-oldHit.w)<.03*max(1.,hit.w));
             if(hitPath>0){
@@ -89,7 +90,7 @@ void main(){
             status=oldGeometry.w<=0 || distance(expectedReceiver,oldGeometry.xyz)>=tolerance?5:
                 abs(abs(previous.a)-abs(current.a))>=.001?6:!sameHit?7:8;
             bool accepted=status==8;
-            if(bilinear){
+            if(bilinear || supportAware){
                 vec2 location=uv*vec2(camera.size.xy)-.5,fraction=fract(location);
                 ivec2 base=ivec2(floor(location));
                 vec3 sum=vec3(0);float ageSum=0;
@@ -103,8 +104,10 @@ void main(){
                     if(reason!=8)continue;
                     sum+=weight*color.rgb;ageSum+=weight*oldReceiver.w;weightSum+=weight;
                 }
-                accepted=weightSum>1e-6;
-                if(accepted){historyColor=sum/weightSum;historyAge=ageSum;status=8;}
+                if(bilinear){
+                    accepted=weightSum>1e-6;
+                    if(accepted){historyColor=sum/weightSum;historyAge=supportAware?ageSum:ageSum/weightSum;status=8;}
+                }else if(accepted)historyAge*=weightSum;
             }
             if(accepted){
                 vec3 low=current.rgb,high=current.rgb;

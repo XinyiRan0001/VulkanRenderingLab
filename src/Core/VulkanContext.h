@@ -100,6 +100,8 @@ public:
     void SetReflectionObjectOffset(float offset);
     void SetReflectionHitReprojection(bool enabled);
     void SetReflectionHistoryBilinear(bool enabled);
+    void SetReflectionHistorySupport(int policy);
+    void SetReflectionFixedPhase(bool enabled);
     void ConfigureReflectionSampling(int samples,const std::string& dumpPath="",bool furnace=false);
     void ConfigureAo(float radius,float bias,int samples,bool planeAware=true);
     VkExtent2D Extent() const;

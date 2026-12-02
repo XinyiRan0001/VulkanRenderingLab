@@ -136,6 +136,8 @@ void RoughReflectionFilter::Update(const UniformBufferObject& ubo,glm::vec4 pose
     m_LastCamera=ubo;
     m_PreparedReprojection=m_Reprojection;
     m_PreparedHistoryBilinear=m_HistoryBilinear;
+    m_PreparedSupport=SupportEnabled();m_PreparedSupportPolicy=m_HistorySupport;
+    m_PreparedFixedPhase=m_FixedPhase;m_PreparedDumpPath=m_DumpPath;
     m_PreparedTranslation=m_Translation;
     m_PreparedHitMotion=glm::vec4(m_Translation-m_PreviousTranslation,m_HitReprojection && m_Reprojection?1.f:0.f);
     m_PreparedDisplay=m_Display;
@@ -150,14 +152,15 @@ void RoughReflectionFilter::Update(const UniformBufferObject& ubo,glm::vec4 pose
     if(m_Reprojection)pose.y=0;
     append(pose);
     append(glm::vec4(float(m_Samples),m_Furnace?1.f:0.f,m_HitGuidance?1.f:0.f,m_History.Enabled()?1.f:0.f));
-    renderState.w=(m_Reprojection?1:0)+(m_HitReprojection?2:0)+(m_HistoryBilinear?4:0);
+    renderState.w=(m_Reprojection?1:0)+(m_HitReprojection?2:0)+(m_HistoryBilinear?4:0)+(m_PreparedSupport?8:0)+(m_FixedPhase?16:0);
     append(glm::vec4(renderState));
     if(index!=snapshot.size())throw std::runtime_error("Reflection history signature size mismatch");
     const auto frame=m_History.Prepare(snapshot);
+    m_PreparedSamplingPhase=m_FixedPhase?0:frame.phase;
     Camera camera{glm::inverse(ubo.proj),glm::inverse(ubo.view),
         glm::ivec4(m_Extent.width,m_Extent.height,m_HitGuidance?1:0,m_Furnace?-m_Samples:m_Samples),
-        glm::ivec4(frame.phase,frame.enabled?1:0,frame.previous,frame.reset?1:0),
-        m_PreviousViewProjection,glm::ivec4(m_Reprojection?1:0,m_Display,m_HistoryBilinear?1:0,0),m_PreparedDisplayRegion,m_PreparedHitMotion,m_PreviousCamera};
+        glm::ivec4(m_PreparedSamplingPhase,frame.enabled?1:0,frame.previous,frame.reset?1:0),
+        m_PreviousViewProjection,glm::ivec4(m_Reprojection?1:0,m_Display,m_HistoryBilinear?1:0,m_PreparedSupport?1:0),m_PreparedDisplayRegion,m_PreparedHitMotion,m_PreviousCamera};
     m_Camera->UploadData(&camera,sizeof(camera));
 }
 void RoughReflectionFilter::Record(VkCommandBuffer cmd,VkDescriptorSet camera,VkDescriptorSet rays,VkQueryPool pool) const{
@@ -336,20 +339,22 @@ void RoughReflectionFilter::ReadCompleted(){
                 expectedStatus=oldGeometry.w<=0 || glm::distance(expectedReceiver,glm::vec3(oldGeometry))>=tolerance?5:
                     std::abs(std::abs(m_PreviousMean[old].a)-std::abs(raw.a))>=.001f?6:!sameHit?7:8;
                 glm::vec3 historyColor(m_PreviousMean[old]);float historyAge=oldGeometry.w;
-                if(usedHitPath && bilinear){
+                if(usedHitPath && (bilinear || m_LastSupport)){
                     const float hitTolerance=.03f+.005f*glm::length(glm::vec3(geometryValue)-glm::vec3(glm::inverse(m_LastCamera.view)[3]));
                     ReflectionHistoryQuery query{uv,glm::ivec2(m_Extent.width,m_Extent.height),expectedReceiver,
                         glm::vec3(surface)-glm::vec3(m_LastHitMotion),glm::vec3(hit),std::abs(raw.a),surface.w,tolerance,hitTolerance};
                     const auto gathered=GatherReflectionHistory(query,[&](glm::ivec2 p){
                         const auto j=size_t(p.y)*m_Extent.width+p.x;
                         return ReflectionHistoryTap{m_PreviousMean[j],m_PreviousGeometryData[j],m_PreviousGuideData[j],m_PreviousHitData[j]};
-                    });
+                    },m_LastSupport);
                     samplingMargin=gathered.margin;
                     // Discontinuous validity tests can differ by an ulp across CPU/GPU.
                     // Count these narrow cutoffs separately; quality metrics still use every pixel.
                     if(samplingMargin<2e-6f){projectionBoundary=true;++thresholdBoundaries;}
-                    accepted=gathered.support>1e-6f;expectedStatus=gathered.reason;
-                    historyColor=gathered.color;historyAge=gathered.age-1;
+                    if(bilinear){
+                        accepted=gathered.support>1e-6f;expectedStatus=gathered.reason;
+                        historyColor=gathered.color;historyAge=gathered.age-1;
+                    }else if(accepted)historyAge*=gathered.support;
                     validTaps+=gathered.taps;
                     if(accepted && gathered.support<.999f)++partialSupport;
                 }
@@ -367,12 +372,12 @@ void RoughReflectionFilter::ReadCompleted(){
             }
             motionAccepted=accepted;
             if(usedHitPath && (geometryValue.w<1 || geometryValue.w>8))throw std::runtime_error("Hit history age outside bounds");
-            if(!projectionBoundary && std::abs(geometryValue.w-age)>(usedHitPath && bilinear?2e-3f:0.f))throw std::runtime_error("Reflection reprojection age/rejection mismatch pixel="+std::to_string(i)+" expected="+std::to_string(age)+" actual="+std::to_string(geometryValue.w)+" reason="+std::to_string(expectedStatus)+" actual_reason="+std::to_string(data[count*5+i].x)+" margin="+std::to_string(samplingMargin));
+            if(!projectionBoundary && std::abs(geometryValue.w-age)>(usedHitPath && (bilinear || m_LastSupport)?2e-3f:0.f))throw std::runtime_error("Reflection reprojection age/rejection mismatch pixel="+std::to_string(i)+" expected="+std::to_string(age)+" actual="+std::to_string(geometryValue.w)+" reason="+std::to_string(expectedStatus)+" actual_reason="+std::to_string(data[count*5+i].x)+" margin="+std::to_string(samplingMargin));
             if(accepted)++reused;else ++rejected;
         }
         const auto status=data[count*5+i];
         if(usedHitPath && status.x==8)++hitReused;
-        if(usedHitPath && m_LastHistoryBilinear && !projectionBoundary && !motionAccepted && glm::vec3(mean)!=glm::vec3(raw))
+        if(usedHitPath && (m_LastHistoryBilinear || m_LastSupport) && !projectionBoundary && !motionAccepted && glm::vec3(mean)!=glm::vec3(raw))
             throw std::runtime_error("All-invalid bilinear history must copy current RGB exactly");
         if(!projectionBoundary && status.x!=float(expectedStatus))throw std::runtime_error("Reflection rejection reason mismatch");
         if(status.y!=geometryValue.w || status.z!=float(usedHitPath) || status.w!=raw.w)
@@ -405,7 +410,7 @@ void RoughReflectionFilter::ReadCompleted(){
         for(int k=0;k<3;++k){
             if(!std::isfinite(mean[k]))throw std::runtime_error("Nonfinite reflection history");
             const float error=std::abs(mean[k]-expected[k]);if(!projectionBoundary)temporalError=std::max(temporalError,error);
-            if(!projectionBoundary && error>(usedHitPath && m_LastHistoryBilinear?1e-4f:2e-5f)*std::max(1.f,std::abs(expected[k])))throw std::runtime_error("Temporal mean or reset mismatch at pixel "+std::to_string(i)+" channel "+std::to_string(k)+" expected "+std::to_string(expected[k])+" got "+std::to_string(mean[k])+" age "+std::to_string(geometryValue.w));
+            if(!projectionBoundary && error>(usedHitPath && (m_LastHistoryBilinear || m_LastSupport)?1e-4f:2e-5f)*std::max(1.f,std::abs(expected[k])))throw std::runtime_error("Temporal mean or reset mismatch at pixel "+std::to_string(i)+" channel "+std::to_string(k)+" expected "+std::to_string(expected[k])+" got "+std::to_string(mean[k])+" age "+std::to_string(geometryValue.w));
         }
     }
     m_PreviousGeometryData.assign(data.begin()+count*4,data.begin()+count*5);
@@ -416,26 +421,26 @@ void RoughReflectionFilter::ReadCompleted(){
              <<" mode="<<(m_LastReprojection?"motion":"static")<<" reused="<<reused<<" rejected="<<rejected<<" hit_rejected="<<hitRejected<<" boundary="<<boundary
              <<std::endl;
     std::cout<<"[Reflection Display Verify] mode="<<m_LastDisplay<<" pixels="<<count<<" status=OK colors=OK split=OK"<<std::endl;
-    std::cout<<"[Reflection Hit Motion Verify] enabled="<<(m_LastHitMotion.w>.5f)<<" attempted="<<hitAttempts<<" reused="<<hitReused<<" sampling="<<(m_LastHistoryBilinear?"bilinear":"nearest")<<" valid_taps="<<validTaps<<" partial="<<partialSupport<<" threshold_boundary="<<thresholdBoundaries<<std::endl;
+    std::cout<<"[Reflection Hit Motion Verify] enabled="<<(m_LastHitMotion.w>.5f)<<" attempted="<<hitAttempts<<" reused="<<hitReused<<" sampling="<<(m_LastHistoryBilinear?"bilinear":"nearest")<<" support="<<m_LastSupport<<" valid_taps="<<validTaps<<" partial="<<partialSupport<<" threshold_boundary="<<thresholdBoundaries<<std::endl;
     if(sharpError!=0)throw std::runtime_error("Sharp reflection was filtered");
-    if(!m_DumpPath.empty()){
+    if(!m_LastDumpPath.empty()){
         for(int output=0;output<2;++output){
-            std::ofstream file(m_DumpPath+(output==0?".raw.f32":".filtered.f32"),std::ios::binary);
+            std::ofstream file(m_LastDumpPath+(output==0?".raw.f32":".filtered.f32"),std::ios::binary);
             file.write(reinterpret_cast<const char*>(data.data()+output*count),std::streamsize(count*sizeof(glm::vec4)));
             if(!file)throw std::runtime_error("Cannot write reflection HDR dump");
         }
-        std::ofstream temporalFile(m_DumpPath+".temporal.f32",std::ios::binary);
+        std::ofstream temporalFile(m_LastDumpPath+".temporal.f32",std::ios::binary);
         temporalFile.write(reinterpret_cast<const char*>(data.data()+count*3),std::streamsize(count*sizeof(glm::vec4)));
         if(!temporalFile)throw std::runtime_error("Cannot write reflection temporal dump");
         for(int output:{5,6,7,8}){
             if(output==6 && m_LastDisplay!=3)continue;
             const char* suffix=output==5?".status.f32":output==6?".spatial.f32":output==7?".presentation.f32":".hit.f32";
-            std::ofstream file(m_DumpPath+suffix,std::ios::binary);
+            std::ofstream file(m_LastDumpPath+suffix,std::ios::binary);
             file.write(reinterpret_cast<const char*>(data.data()+count*output),std::streamsize(count*sizeof(glm::vec4)));
             if(!file)throw std::runtime_error("Cannot write reflection diagnostic dump");
         }
         {
-            std::ofstream file(m_DumpPath+".previous-hit.f32",std::ios::binary);
+            std::ofstream file(m_LastDumpPath+".previous-hit.f32",std::ios::binary);
             if(m_PreviousHitData.size()==count){
                 file.write(reinterpret_cast<const char*>(m_PreviousHitData.data()),std::streamsize(count*sizeof(glm::vec4)));
             }else{
@@ -445,20 +450,23 @@ void RoughReflectionFilter::ReadCompleted(){
             }
             if(!file)throw std::runtime_error("Cannot write previous reflection hit dump");
         }
-        std::ofstream meta(m_DumpPath+".json");
+        std::ofstream meta(m_LastDumpPath+".json");
         meta<<"{\"width\":"<<m_Extent.width<<",\"height\":"<<m_Extent.height
             <<",\"samples\":"<<m_LastSamples<<",\"channels\":4,\"type\":\"float32-little-endian\",\"model\":\"GGX-NDF-Smith-correlated-Schlick-single-scatter\"}";
         // Extend the metadata with the matrices used by this completed frame.
         meta.seekp(-1,std::ios::cur);
         meta<<",\"furnace\":"<<(m_LastFurnace?"true":"false")
             <<",\"temporal_enabled\":"<<(m_LastTemporal.enabled?"true":"false")
+            <<",\"support_policy\":\""<<(m_LastSupportPolicy<0?"auto":m_LastSupportPolicy?"on":"off")<<"\""
+            <<",\"support_enabled\":"<<(m_LastSupport?"true":"false")
+            <<",\"fixed_phase\":"<<(m_LastFixedPhase?"true":"false")
             <<",\"history_sampling\":\""<<(m_LastHistoryBilinear?"bilinear":"nearest")<<"\""
             <<",\"hit_reprojection\":"<<(m_LastHitMotion.w>.5f?"true":"false")
             <<",\"previous_hit_valid\":"<<(m_PreviousHitData.size()==count?"true":"false")
             <<",\"object_offset\":"<<m_LastTranslation.x<<",\"object_delta\":"<<m_LastHitMotion.x
             <<",\"display_mode\":"<<m_LastDisplay
             <<",\"temporal_reprojection\":"<<(m_LastReprojection?"true":"false")
-            <<",\"temporal_previous\":"<<m_LastTemporal.previous<<",\"phase\":"<<m_LastTemporal.phase;
+            <<",\"temporal_previous\":"<<m_LastTemporal.previous<<",\"phase\":"<<m_LastSamplingPhase<<",\"history_phase\":"<<m_LastTemporal.phase;
         const glm::mat4 matrices[]={glm::inverse(m_LastCamera.proj),glm::inverse(m_LastCamera.view)};
         const char* names[]={"inverseProjection","inverseView"};
         for(int matrix=0;matrix<2;++matrix){

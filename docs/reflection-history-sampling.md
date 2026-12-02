@@ -148,5 +148,7 @@ Receiver/hit tolerances are unchanged, so coarse projected footprints can reject
 some otherwise useful neighboring taps. Interpolation itself can blur material
 detail, and the spatial pass can spread the effect to newly revealed pixels.
 Evaluate intermediate and final outputs separately before changing defaults.
-The measured change combines interpolation with support-aware confidence;
-isolating their individual effects would require an ablation.
+The measured change here combines interpolation with support-aware confidence.
+The follow-up [factorial and stationary-feedback study](reflection-ablation.md)
+now provides independent switches, measured results and a reproducible protocol
+for that comparison.
