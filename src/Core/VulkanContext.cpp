@@ -32,6 +32,7 @@
 #include "HiZ.h"
 #include "ScenePrepass.h"
 #include <tuple>
+#include <cstring>
 #include <map>
 #include "HiZInspector.h"
 #include "FrustumDebug.h"
@@ -67,7 +68,7 @@ const char* LightingViewName(int mode) {
 }
 }
 
-VulkanContext::VulkanContext(Window& window, const std::string& scenePath, uint32_t stressCount, bool verifyCulling, bool occlusionScene, bool mixedScene, bool verifyPrepass, bool halfAo, bool aoMotionScene, const std::string& animatedPath, bool rayScene, bool verifyRay, bool roughRayScene, const std::string& legIkSide, bool splitRayBlas, bool deviceLocalRayTriangles, bool deviceLocalSkinningOutput, bool deviceLocalSkinningInput, bool deviceLocalSkinningDelta)
+VulkanContext::VulkanContext(Window& window, const std::string& scenePath, uint32_t stressCount, bool verifyCulling, bool occlusionScene, bool mixedScene, bool verifyPrepass, bool halfAo, bool aoMotionScene, const std::string& animatedPath, bool rayScene, bool verifyRay, bool roughRayScene, const std::string& legIkSide, bool splitRayBlas, bool deviceLocalRayTriangles, bool deviceLocalSkinningOutput, bool deviceLocalSkinningInput, bool deviceLocalSkinningDelta, bool reflectionMotionScene)
     : m_Window(window)
 {
     // =========================================================
@@ -264,7 +265,7 @@ m_GraphicsPipeline =
             combinedMesh=GpuSkinning::BuildMesh(*m_AnimationRig,GLTFLoader::Load(animatedPath,true),!rayScene,characterPlacement);
             if(rayScene){auto room=CreateRayQueryScene(true, roughRayScene);uint32_t vertexBase=uint32_t(combinedMesh.vertices.size()),indexBase=uint32_t(combinedMesh.indices.size());int materialBase=int(combinedMesh.materials.size());combinedMesh.vertices.insert(combinedMesh.vertices.end(),room.vertices.begin(),room.vertices.end());for(auto index:room.indices)combinedMesh.indices.push_back(index+vertexBase);for(auto sub:room.subMeshes){sub.firstIndex+=indexBase;sub.materialId+=materialBase;combinedMesh.subMeshes.push_back(sub);}combinedMesh.materials.insert(combinedMesh.materials.end(),room.materials.begin(),room.materials.end());}
         }
-        else combinedMesh = rayScene?CreateRayQueryScene(false, roughRayScene):aoMotionScene ? CreateAoMotionScene() : GLTFLoader::Load(scenePath);
+        else combinedMesh = rayScene?CreateRayQueryScene(false, roughRayScene, reflectionMotionScene):aoMotionScene ? CreateAoMotionScene() : GLTFLoader::Load(scenePath);
     } else {
     MeshData maryMesh = OBJLoader::Load(
         "assets/models/mary/Marry.obj"
@@ -1069,6 +1070,11 @@ m_GraphicsPipeline =
     // Combined vertex buffer
     // =========================================================
 
+    if(reflectionMotionScene){
+        m_ReflectionMovingVertices=ReflectionMotionVertexCount(combinedMesh);
+        if(!m_ReflectionMovingVertices)throw std::runtime_error("Missing reflection motion geometry");
+        m_ReflectionBaseVertices=combinedMesh.vertices;m_ReflectionCurrentVertices=combinedMesh.vertices;
+    }
     const VkDeviceSize vertexBufferSize =
         m_AnimationRig ? GpuSkinning::BufferBytes(combinedMesh.vertices.size()) : sizeof(Vertex) * combinedMesh.vertices.size();
 
@@ -1106,7 +1112,8 @@ m_GraphicsPipeline =
         if (m_AnimationRig)
             for (const auto& primitive : m_AnimationRig->primitives)
                 dynamicVertices += uint32_t(primitive.vertices.size());
-        m_Reflections->Build(combinedMesh, verifyRay, m_Skinning ? m_VertexBuffer.get() : nullptr, dynamicVertices, splitRayBlas, deviceLocalRayTriangles);
+        if(reflectionMotionScene)dynamicVertices=m_ReflectionMovingVertices;
+        m_Reflections->Build(combinedMesh, verifyRay, (m_Skinning || reflectionMotionScene) ? m_VertexBuffer.get() : nullptr, dynamicVertices, splitRayBlas, deviceLocalRayTriangles);
     }
     std::cout
         << "[Context] Vertex buffer uploaded."
@@ -1524,6 +1531,7 @@ void VulkanContext::SetupCameraControls()
                 if(key==GLFW_KEY_EQUAL){c.Activate(AnimationControls::Faster);return;}
             }
             if (action == GLFW_PRESS) {
+                if(context->m_ReflectionMovingVertices && key==GLFW_KEY_Y){context->SetReflectionHitReprojection(!context->m_RoughFilter->HitReprojection());return;}
                 if(context->m_LegIk && key==GLFW_KEY_Y){context->SetLegIkEnabled(!context->m_LegIkEnabled);return;}
                 if(context->m_RoughFilter && key==GLFW_KEY_Q){if(context->m_WorkbenchState)context->SetReflectionReprojection(true);context->SetReflectionTemporal(!context->m_RoughFilter->TemporalEnabled());return;}
                 if(context->m_RoughFilter && key==GLFW_KEY_N){context->SetReflectionHitGuidance(!context->m_RoughFilter->HitGuidance());return;}
@@ -1832,6 +1840,8 @@ void VulkanContext::UpdateWindowTitle(double deltaTime)
     std::ostringstream title;
 
     title << "Vulkan Rendering Lab";
+    if(m_ReflectionMovingVertices)title<<" | Rigid hit motion "<<(m_RoughFilter->HitReprojection()?"ON":"OFF")<<" [Y]";
+
     if(m_Reflections)
         title << " | RQ " << (m_Reflections->Enabled()?"ON":"OFF")
               << " [F11] view=" << m_Reflections->Debug();
@@ -3598,7 +3608,7 @@ void VulkanContext::UpdateUniformBuffer()
     m_Renderer->WaitForFrame();
     if(m_RoughFilter)m_RoughFilter->ReadCompleted();
     if(m_Skinning)m_Skinning->ReadCompleted();
-    if(m_Reflections){m_Reflections->ReadCompleted(m_Skinning?&m_Skinning->CompletedVertices():nullptr);m_Reflections->Update();}
+    if(m_Reflections){m_Reflections->ReadCompleted(m_Skinning?&m_Skinning->CompletedVertices():m_ReflectionSubmittedVertices.empty()?nullptr:&m_ReflectionSubmittedVertices);m_Reflections->Update();}
     if(m_Skinning){
         auto& c=m_AnimationControls;
         if(c.modeDirty || c.discontinuity){
@@ -4000,6 +4010,10 @@ void VulkanContext::DrawFrame()
         if(m_AoRebuild) return;
     }
     if(!m_Renderer->DrawFrame()) return;
+    if(m_ReflectionMovingVertices){
+        m_ReflectionSubmittedVertices.resize(m_ReflectionCurrentVertices.size()*sizeof(Vertex)/sizeof(float));
+        std::memcpy(m_ReflectionSubmittedVertices.data(),m_ReflectionCurrentVertices.data(),m_ReflectionCurrentVertices.size()*sizeof(Vertex));
+    }
     if(m_RoughFilter)m_RoughFilter->MarkSubmitted();
     if(m_Skinning)m_Skinning->MarkSubmitted();
     if(m_Reflections)m_Reflections->MarkSubmitted();
@@ -4038,7 +4052,7 @@ void VulkanContext::FinishDiagnostics() {
     m_Renderer->WaitForFrame();
     if(m_RoughFilter)m_RoughFilter->ReadCompleted();
     if(m_Skinning)m_Skinning->ReadCompleted();
-    if(m_Reflections)m_Reflections->ReadCompleted(m_Skinning?&m_Skinning->CompletedVertices():nullptr);
+    if(m_Reflections)m_Reflections->ReadCompleted(m_Skinning?&m_Skinning->CompletedVertices():m_ReflectionSubmittedVertices.empty()?nullptr:&m_ReflectionSubmittedVertices);
     if(m_ScenePrepass) m_ScenePrepass->ReadCompleted();
     m_Renderer->FinishAoTiming();
     if (m_GpuCulling) {
@@ -4089,6 +4103,8 @@ void VulkanContext::ConfigureAo(float radius,float bias,int samples,bool planeAw
     std::cout << "[SSAO] radius " << radius << " bias " << bias << " samples " << samples << " blur " << (planeAware?"plane":"depth") << std::endl;
 }
 void VulkanContext::ConfigurePrepass(int mode,float range) {
+    // This experiment supplies reflected-hit motion, not primary vertex motion.
+    if(m_ReflectionMovingVertices && mode==8)mode=0;
     // Updating descriptors invalidates recorded command buffers; SetPrepassEnabled re-records
     // on every mode change, after the update and before the next submission.
     if((m_ScenePrepass->Mode()==7)!=(mode==7)) {
@@ -4142,6 +4158,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const auto controlInput=m_ControlTestInput;const bool controlOverride=m_ControlTestOverride,controlDebug=m_ControlDebug;
     const auto animation=m_AnimationControls;
     const int rayDisplay=m_RoughFilter?m_RoughFilter->Display():0;
+    const bool rayHitReprojection=m_RoughFilter && m_RoughFilter->HitReprojection();
     const bool rayReprojection=m_RoughFilter && m_RoughFilter->Reprojection();
     const bool rayTemporal=m_RoughFilter && m_RoughFilter->TemporalEnabled();
     const bool rayFurnace=m_RoughFilter && m_RoughFilter->Furnace();
@@ -4150,7 +4167,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const bool rayFiltered=!m_Reflections || m_Reflections->Filtered();
     const bool rayStylized=m_Reflections && m_Reflections->Stylized();
     const bool rayEnabled=m_Reflections && m_Reflections->Enabled();const int rayDebug=m_Reflections?m_Reflections->Debug():0;
-    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
+    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
         std::apply([&](const auto&... member) { ((context.*(member.first)=member.second),...); },fields);
         context.m_CommandManager->SetSkyboxEnabled(context.m_EnableSkybox);
         context.ConfigureAo(ao.x,ao.y,int(ao.z),planeAware);
@@ -4166,7 +4183,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
         context.m_ControlTestInput=controlInput;context.m_ControlTestOverride=controlOverride;context.m_ControlDebug=controlDebug;
         if(context.m_AnimationRig){context.m_AnimationControls=animation;context.m_AnimationControls.scrubbing=false;context.m_AnimationControls.modeDirty=context.m_AnimationControls.discontinuity=true;}
         if(context.m_Reflections){context.SetRayReflections(rayEnabled,rayDebug);context.m_Reflections->SetStylized(rayStylized);context.m_Reflections->SetFiltered(rayFiltered);}
-        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);context.SetReflectionDisplay(rayDisplay);}
+        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);context.SetReflectionDisplay(rayDisplay);context.SetReflectionHitReprojection(rayHitReprojection);}
     };
 }
 
@@ -4182,6 +4199,10 @@ void VulkanContext::StartAoTiming(const std::string& path,int warmup,int samples
 
 void VulkanContext::SetVaryingAoSampling(bool enabled){if(m_ScenePrepass)m_ScenePrepass->SetVaryingSampling(enabled);}
 void VulkanContext::SetTemporalAo(bool enabled){
+    if(m_ReflectionMovingVertices && enabled){
+        std::cout<<"[Temporal AO] unavailable in rigid reflection experiment: primary vertex motion is not supplied"<<std::endl;
+        return;
+    }
     if(!m_ScenePrepass || m_ScenePrepass->TemporalEnabled()==enabled)return;
     m_Renderer->WaitForFrame();
     m_ScenePrepass->SetTemporalAo(enabled);
@@ -4492,6 +4513,7 @@ RoughReflectionReport VulkanContext::GetRoughReflectionReport() const {
     report.available=true; report.enabled=m_Reflections->Enabled(); report.filtered=m_Reflections->Filtered();
     report.temporal=m_RoughFilter->TemporalEnabled(); report.samples=m_RoughFilter->Samples();
     report.reprojection=m_RoughFilter->Reprojection();report.display=m_RoughFilter->Display();
+    report.hitReprojection=m_RoughFilter->HitReprojection();
     report.timingValid=m_Renderer->HasTiming();
     if(report.timingValid) {
         const auto& timing=m_Renderer->LastTiming();
@@ -4499,4 +4521,20 @@ RoughReflectionReport VulkanContext::GetRoughReflectionReport() const {
         report.temporalMs=timing.reflectionTemporalMs; report.totalMs=timing.totalGpuMs;
     }
     return report;
+}
+
+void VulkanContext::SetReflectionObjectOffset(float offset){
+    if(!m_ReflectionMovingVertices || !std::isfinite(offset))throw std::runtime_error("Object offset requires the reflection motion scene and a finite value");
+    m_Renderer->WaitForFrame();
+    for(uint32_t i=0;i<m_ReflectionMovingVertices;++i)
+        m_ReflectionCurrentVertices[i].position[0]=m_ReflectionBaseVertices[i].position[0]+offset;
+    m_VertexBuffer->UploadData(m_ReflectionCurrentVertices.data(),m_ReflectionMovingVertices*sizeof(Vertex));
+    if(m_RoughFilter)m_RoughFilter->SetRigidTranslation(glm::vec3(offset,0,0));
+}
+void VulkanContext::SetReflectionHitReprojection(bool enabled){
+    if(enabled && !m_ReflectionMovingVertices)throw std::runtime_error("Hit reprojection currently requires the rigid reflection motion experiment");
+    if(m_RoughFilter && m_RoughFilter->HitReprojection()!=enabled){
+        m_RoughFilter->SetHitReprojection(enabled);
+        std::cout<<"[Reflection Hit Motion] "<<(enabled?"ON":"OFF")<<" rigid translation experiment [Y]"<<std::endl;
+    }
 }

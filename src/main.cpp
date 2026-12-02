@@ -6,6 +6,8 @@
 #include "Core/Window.h"
 #include <algorithm>
 #include <fstream>
+#include <limits>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -137,6 +139,9 @@ int main(int argc, char **argv)
         int rayView=0;
         bool mirrorStyles=true, roughRayScene=false, reflectionDenoise=true, reflectionHitGuidance=true;
         int reflectionSamples=8,reflectionDisplay=0;
+        bool reflectionMotionScene=false,reflectionHitReprojection=false,reflectionHitCycle=false;
+        float reflectionObjectOffset=std::numeric_limits<float>::quiet_NaN();
+        std::string reflectionMotionTiming;
         bool reflectionReference=false, reflectionFurnace=false, reflectionTemporal=false, reflectionReprojection=false, reflectionTemporalCycle=false;
         std::string reflectionDump;
         float animationFrozen = -1;
@@ -362,6 +367,11 @@ int main(int argc, char **argv)
             else if (option == "--show-bones")showBones=true;
             else if (option == "--animation" && i + 1 < argc)
                 animationName = argv[++i];
+            else if(option == "--reflection-motion-scene"){reflectionMotionScene=true;rayScene=true;roughRayScene=true;prepassMode=7;reflectionTemporal=true;reflectionReprojection=true;paused=true;}
+            else if(option == "--reflection-hit-cycle-test")reflectionHitCycle=true;
+            else if(option == "--reflection-object-offset" && i+1<argc){reflectionObjectOffset=std::stof(argv[++i]);if(!std::isfinite(reflectionObjectOffset))throw std::runtime_error("Reflection object offset must be finite");}
+            else if(option == "--reflection-hit-reprojection" && i+1<argc){std::string value=argv[++i];if(value!="on" && value!="off")throw std::runtime_error("Hit reprojection must be on|off");reflectionHitReprojection=value=="on";}
+            else if(option == "--reflection-motion-timing" && i+1<argc)reflectionMotionTiming=argv[++i];
             else if(option == "--reflection-view" && i+1<argc){
                 std::string value=argv[++i];
                 if(value=="result")reflectionDisplay=0;else if(value=="history")reflectionDisplay=1;
@@ -499,7 +509,7 @@ int main(int argc, char **argv)
                 throw std::runtime_error(
                     "Usage: VulkanRenderingLab [--workbench | --no-workbench] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
                     "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
-                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-view result|history|rejection|split] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
+                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-view result|history|rejection|split] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
                     "[--leg-ik left|right|both|walk|control] [--leg-ik-cycle-test] [--walk-controls-test] [--character-control-test] [--pose-panel-test] [--show-bones] [--animation name] [--animation-time seconds] [--skinning linear|dual-quaternion] "
                     "[--skinning-normals surface|transformed] "
@@ -651,6 +661,11 @@ int main(int argc, char **argv)
             reflectionSamples=256;reflectionDenoise=false;reflectionTemporal=false;paused=true;cameraSweep=0;
             if(!animatedPath.empty() && animationFrozen<0)animationFrozen=.52f;
         }
+        if(reflectionMotionScene && (!animatedPath.empty() || workbench || !reflectionReprojection || cameraSweep!=0 || !paused || !rayTimingPath.empty()))throw std::runtime_error("Rigid reflection experiment requires fixed camera/light, motion temporal mode, no character/workbench/ray timing");
+        if(reflectionMotionScene && (temporalAo || prepassMode==8))throw std::runtime_error("Rigid reflection experiment does not supply primary vertex motion; temporal AO/motion view are unavailable");
+        if(reflectionHitCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("Hit cycle requires rigid motion scene and --frames >=12");
+        if((reflectionHitReprojection || !reflectionMotionTiming.empty() || std::isfinite(reflectionObjectOffset)) && !reflectionMotionScene)throw std::runtime_error("Rigid reflection options require --reflection-motion-scene");
+        if(!reflectionMotionTiming.empty() && (!frameLimit || verifyRay || resizeAfter || aoResolutionCycle || reflectionHitCycle))throw std::runtime_error("Rigid timing requires bounded frames without validation readback or rebuilding");
         if(reflectionTemporalCycle && (!roughRayScene || frameLimit<8))throw std::runtime_error("Reflection temporal cycle requires rough scene and --frames >=8");
         if(reflectionSamples<1 || reflectionSamples>256)throw std::runtime_error("Reflection samples must be 1..256");
         if(!reflectionDump.empty() && (!roughRayScene || !verifyRay))throw std::runtime_error("Reflection dumps require rough scene and --verify-ray-query");
@@ -668,7 +683,8 @@ int main(int argc, char **argv)
         auto createContext = [&]() {
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
-                                                          aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide,splitRayBlas,deviceLocalRayTriangles,deviceLocalSkinningOutput,deviceLocalSkinningInput,deviceLocalSkinningDelta);
+                                                          aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide,splitRayBlas,deviceLocalRayTriangles,deviceLocalSkinningOutput,deviceLocalSkinningInput,deviceLocalSkinningDelta,reflectionMotionScene);
+            if(reflectionMotionScene)result->SetReflectionHitReprojection(reflectionHitReprojection);
             if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionDisplay(reflectionDisplay);result->SetReflectionReprojection(reflectionReprojection);result->SetReflectionTemporal(reflectionTemporal);}
             if (!animatedPath.empty())
             {
@@ -748,6 +764,8 @@ int main(int argc, char **argv)
         }
         if (!capturePath.empty() && captureFrame == 1 && !captureEveryFrame)
             context->CaptureNextFrame(capturePath);
+        std::ofstream rigidTiming;
+        if(!reflectionMotionTiming.empty()){rigidTiming.open(reflectionMotionTiming);if(!rigidTiming)throw std::runtime_error("Cannot open rigid reflection timing CSV");rigidTiming<<"frame,trace_ms,temporal_ms,spatial_ms,total_ms\n";rigidTiming<<std::setprecision(10);}
         int frames = 0;
         const double aoMotionStart = glfwGetTime();
 
@@ -906,6 +924,17 @@ int main(int argc, char **argv)
                 if(!posePanelTest && frames==20)context->Playback()->playing=false;
                 if(!posePanelTest && frames==23)context->Playback()->playing=true;
             }
+            if(reflectionMotionScene){
+                const float time=frameLimit?float(frames)/60.f:float(glfwGetTime());
+                const float offset=std::isfinite(reflectionObjectOffset)?reflectionObjectOffset:.7f*std::sin(time*2.094395102f);
+                context->SetReflectionObjectOffset(offset);
+                if(reflectionHitCycle){
+                    const bool expected=frames<4 || frames>=8;
+                    if(frames==0 || frames==4 || frames==8)context->SetReflectionHitReprojection(expected);
+                    if(context->GetRoughReflectionReport().hitReprojection!=expected)
+                        throw std::runtime_error("Rigid hit reprojection mode was not preserved through rebuilding");
+                }
+            }
             context->AdvanceAnimation(characterControlTest?1./30.:frameLimit?(frames?1./60.:0.):deltaTime);
             if(walkControlsTest){
                 const auto& c=*context->Playback();
@@ -915,6 +944,7 @@ int main(int argc, char **argv)
             if(animationControlsTest){const auto& c=*context->Playback();std::ostringstream state;state<<std::setprecision(10)<<"[Animation Controls] frame="<<frames<<" clip="<<c.clip<<" time="<<c.time<<" speed="<<c.speed<<" playing="<<c.playing<<" dual="<<c.dual<<" surface="<<c.surface<<" panel="<<c.visible<<'\n';std::cout<<state.str();}
             context->UpdateUniformBuffer();
             context->DrawFrame();
+            if(rigidTiming.is_open()){const auto timing=context->GetRoughReflectionReport();if(timing.timingValid)rigidTiming<<(frames-1)<<','<<timing.traceMs<<','<<timing.temporalMs<<','<<timing.spatialMs<<','<<timing.totalMs<<'\n';}
             if(!workbench) context->UpdateWindowTitle(deltaTime);
             ++frames;
             if (resizeAfter && frames == resizeAfter)

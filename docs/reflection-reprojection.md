@@ -1,5 +1,9 @@
 # Conservative temporal reconstruction of rough reflections
 
+A separate [rigid reflected-hit experiment](reflection-hit-motion.md) now tests
+translation-aware lookup on one moving checkerboard object. The regular
+workbench path below continues to use receiver reprojection and hit rejection.
+
 The rough-reflection path has two opt-in temporal modes. `static` retains the
 finite-sample running-mean experiment and resets the whole image when the camera
 or pose changes. `motion` reprojects the demo's static floor receivers while the
@@ -172,6 +176,7 @@ status dumps byte-for-byte across the four views, and checks that spatial-only
 equals temporal-disabled filtering while differing from active temporal output.
 Vulkan synchronization validation is enabled throughout. Artifacts are written
 below `build/reflection-diagnostics-validation`; status dumps contain four
-float32 channels `(reason, age, 0, roughnessTag)`. Spatial-only dumps are emitted
+float32 channels `(reason, age, hitMotionAttempt, roughnessTag)`. The third channel
+is zero outside the separate rigid-hit experiment. Spatial-only dumps are emitted
 only in split mode. The workbench regression additionally captures all three
 diagnostics and checks persistence and reset behavior.

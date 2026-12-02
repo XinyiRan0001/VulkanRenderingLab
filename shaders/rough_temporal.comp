@@ -5,7 +5,8 @@ layout(binding=1) uniform sampler2D historyTexture;
 layout(binding=2,rgba32f) uniform writeonly image2D accumulatedImage;
 layout(binding=3) uniform Camera{
     mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;
-    mat4 previousViewProjection;ivec4 temporal;
+    mat4 previousViewProjection;ivec4 temporal;vec4 displayRegion;
+    vec4 hitMotion;vec4 previousCamera;
 } camera;
 layout(binding=4) uniform sampler2D receiverDepth;
 layout(binding=5) uniform sampler2D hitGuide;
@@ -13,6 +14,8 @@ layout(binding=6) uniform sampler2D previousHitGuide;
 layout(binding=7) uniform sampler2D previousGeometry;
 layout(binding=8,rgba32f) uniform writeonly image2D geometryImage;
 layout(binding=9,rgba32f) uniform writeonly image2D statusImage;
+layout(binding=10) uniform sampler2D hitPositionTexture;
+layout(binding=11) uniform sampler2D previousHitPositionTexture;
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
     if(any(greaterThanEqual(pixel,camera.size.xy)))return;
@@ -20,6 +23,7 @@ void main(){
     // 0 invalid, 1 sharp, 2 disabled, 3 reset, 4 outside, 5 receiver,
     // 6 roughness, 7 reflected hit, 8 reused. First failing test wins.
     float status=current.a==0?0:abs(current.a)<=.1?1:camera.sequence.y==0?2:3;
+    float hitPath=0;
     vec4 geometry=vec4(0);
     if(abs(current.a)>.1){
         vec2 uv=(vec2(pixel)+.5)/vec2(camera.size.xy);
@@ -35,13 +39,27 @@ void main(){
             geometry.w=float(camera.sequence.z+1);status=8;
         }else status=6;
     }
-    // The current demo has static planar receivers. Reproject their world points;
-    // reflected objects use conservative hit-guide rejection, not object motion.
+    // Baseline: receiver reprojection. Experiment: translate the ideal hit back
+    // to its previous object pose and project its virtual image in the y=0 plane.
     if(camera.temporal.x!=0 && camera.sequence.y!=0 && camera.sequence.z>0 && geometry.w>0){
         status=4;
         vec4 clip=camera.previousViewProjection*vec4(geometry.xyz,1);
+        vec3 expectedReceiver=geometry.xyz;
+        vec4 surface=texelFetch(hitPositionTexture,pixel,0);
+        bool projected=true;
+        if(camera.hitMotion.w>.5 && surface.w>=2){
+            hitPath=1;
+            vec3 previousHit=surface.xyz-camera.hitMotion.xyz;
+            vec3 virtualHit=vec3(previousHit.x,-previousHit.y,previousHit.z);
+            vec3 direction=virtualHit-camera.previousCamera.xyz;
+            projected=previousHit.y>0 && camera.previousCamera.y>0 && abs(direction.y)>1e-6;
+            float t=-camera.previousCamera.y/direction.y;
+            projected=projected && t>0 && t<1;
+            expectedReceiver=camera.previousCamera.xyz+t*direction;
+            clip=camera.previousViewProjection*vec4(virtualHit,1);
+        }
         vec2 uv=clip.xy/clip.w*.5+.5;
-        if(clip.w>0 && clip.z>=0 && clip.z<=clip.w && all(greaterThanEqual(uv,vec2(0))) && all(lessThan(uv,vec2(1)))){
+        if(projected && clip.w>0 && clip.z>=0 && clip.z<=clip.w && all(greaterThanEqual(uv,vec2(0))) && all(lessThan(uv,vec2(1)))){
             ivec2 p=ivec2(uv*vec2(camera.size.xy));
             vec4 previous=texelFetch(historyTexture,p,0);
             vec4 oldGeometry=texelFetch(previousGeometry,p,0);
@@ -49,9 +67,14 @@ void main(){
             float tolerance=.02+.002*length(geometry.xyz-camera.inverseView[3].xyz);
             bool sameHit=(hit.w<0 && oldHit.w<0) ||
                 (hit.w>0 && oldHit.w>0 && dot(hit.xyz,oldHit.xyz)>.95 && abs(hit.w-oldHit.w)<.03*max(1.,hit.w));
-            status=oldGeometry.w<=0 || distance(geometry.xyz,oldGeometry.xyz)>=tolerance?5:
+            if(hitPath>0){
+                vec4 oldSurface=texelFetch(previousHitPositionTexture,p,0);
+                sameHit=oldSurface.w==surface.w && dot(hit.xyz,oldHit.xyz)>.95 &&
+                    distance(surface.xyz-camera.hitMotion.xyz,oldSurface.xyz)<.03+.005*length(geometry.xyz-camera.inverseView[3].xyz);
+            }
+            status=oldGeometry.w<=0 || distance(expectedReceiver,oldGeometry.xyz)>=tolerance?5:
                 abs(abs(previous.a)-abs(current.a))>=.001?6:!sameHit?7:8;
-            if(oldGeometry.w>0 && distance(geometry.xyz,oldGeometry.xyz)<tolerance &&
+            if(oldGeometry.w>0 && distance(expectedReceiver,oldGeometry.xyz)<tolerance &&
                abs(abs(previous.a)-abs(current.a))<.001 && sameHit){
                 vec3 low=current.rgb,high=current.rgb;
                 for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
@@ -68,5 +91,5 @@ void main(){
     }
     imageStore(accumulatedImage,pixel,result);
     imageStore(geometryImage,pixel,geometry);
-    imageStore(statusImage,pixel,vec4(status,geometry.w,0,current.a));
+    imageStore(statusImage,pixel,vec4(status,geometry.w,hitPath,current.a));
 }

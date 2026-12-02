@@ -1278,9 +1278,11 @@ void main()
 layout(local_size_x=8,local_size_y=8) in;
 layout(set=2,binding=0,rgba32f) uniform writeonly image2D roughRawOutput;
 layout(set=2,binding=6,rgba32f) uniform writeonly image2D roughHitOutput;
+layout(set=2,binding=12,rgba32f) uniform writeonly image2D roughHitPositionOutput;
 // A deterministic ideal-direction query is a stable proxy for the reflection lobe.
 // Never average unrelated sample normals or take the nearest of stochastic samples.
-vec4 ReflectionHitGuide(vec3 world,vec3 normal,vec3 viewDirection){
+vec4 ReflectionHitGuide(vec3 world,vec3 normal,vec3 viewDirection,out vec4 hitPosition){
+    hitPosition=vec4(0,0,0,-1);
     vec3 direction=normalize(reflect(-viewDirection,normal));
     rayQueryEXT query;
     rayQueryInitializeEXT(query,rayScene,0,255,world+normal*ray.settings.z,ray.settings.z,direction,ray.settings.w);
@@ -1289,6 +1291,7 @@ vec4 ReflectionHitGuide(vec3 world,vec3 normal,vec3 viewDirection){
         return vec4(0,0,0,-1); // Environment; invalid receiver uses zero instead.
     RayTriangle triangle=rayTriangles[RayTriangleIndex(query)];
     vec2 bary=rayQueryGetIntersectionBarycentricsEXT(query,true);
+    hitPosition=vec4(triangle.a.xyz*(1-bary.x-bary.y)+triangle.b.xyz*bary.x+triangle.c.xyz*bary.y,triangle.uv2.z>.5?2+triangle.uv2.w:1);
     vec3 hitNormal=normalize(triangle.na.xyz*(1-bary.x-bary.y)+triangle.nb.xyz*bary.x+triangle.nc.xyz*bary.y);
     if(dot(hitNormal,direction)>0)hitNormal=-hitNormal;
     return vec4(hitNormal,rayQueryGetIntersectionTEXT(query,true));
@@ -1299,7 +1302,7 @@ layout(set=2,binding=5) uniform FilterCamera{mat4 inverseProjection;mat4 inverse
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
     if(any(greaterThanEqual(pixel,filterCamera.size.xy)))return;
-    vec4 outputValue=vec4(0),hitGuide=vec4(0);
+    vec4 outputValue=vec4(0),hitGuide=vec4(0),hitPosition=vec4(0);
     vec4 guide=texelFetch(roughNormal,pixel,0);
     float depth=texelFetch(roughDepth,pixel,0).r;
     if(guide.w>0 && depth<1){
@@ -1320,11 +1323,12 @@ void main(){
                                               roughness,vec3(.75,.77,.8),uint(abs(filterCamera.size.w)),filterCamera.size.w<0,uint(filterCamera.sequence.x),pixel,hit,distance);
             }
             hitGuide=ray.settings.x>.5?
-                ReflectionHitGuide(world,normal,normalize(ubo.cameraPosition.xyz-world)):vec4(0,0,0,-1);
+                ReflectionHitGuide(world,normal,normalize(ubo.cameraPosition.xyz-world),hitPosition):vec4(0,0,0,-1);
             outputValue=vec4(radiance,hit?roughness:-roughness);
         }
     }
     imageStore(roughRawOutput,pixel,outputValue);
     imageStore(roughHitOutput,pixel,hitGuide);
+    imageStore(roughHitPositionOutput,pixel,hitPosition);
 }
 #endif

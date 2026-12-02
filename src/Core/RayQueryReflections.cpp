@@ -186,7 +186,8 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
                 const auto &vb = mesh.vertices[mesh.indices[index + 1]];
                 const auto &vc = mesh.vertices[mesh.indices[index + 2]];
                 tri.uv01 = {va.texCoord[0], va.texCoord[1], vb.texCoord[0], vb.texCoord[1]};
-                tri.uv2 = {vc.texCoord[0], vc.texCoord[1], 0, 0};
+                const bool moving=m_Dynamic && mesh.indices[index]<dynamicVertexCount && mesh.indices[index+1]<dynamicVertexCount && mesh.indices[index+2]<dynamicVertexCount;
+                tri.uv2 = {vc.texCoord[0], vc.texCoord[1], moving?1.f:0.f, moving?float(sub.materialId):0.f};
                 m_Map.push_back({mesh.indices[index], mesh.indices[index + 1], mesh.indices[index + 2], uint32_t(m_Data.size())});
                 m_Data.push_back(tri);
             }

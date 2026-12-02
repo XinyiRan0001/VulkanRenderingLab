@@ -1,7 +1,7 @@
 #pragma once
 #include "MeshData.h"
 #include <cmath>
-inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection = false)
+inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection = false, bool translatingObject = false)
 {
     MeshData mesh;
     const auto material = [&](glm::vec3 color, float metal, float rough, bool mirror = false) {
@@ -39,6 +39,22 @@ inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection
             mesh.indices.push_back(first + k);
         mesh.subMeshes.push_back({index, 6, mat});
     };
+    if(translatingObject){
+        // A contiguous dynamic prefix. Checkerboard material boundaries make
+        // reflected motion and stale-history smearing easier to inspect.
+        const glm::vec3 center(0,.85f,-.6f);
+        constexpr float half=.55f;constexpr int grid=6;
+        const glm::vec3 normals[]={{0,0,1},{0,0,-1},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0}};
+        for(auto n:normals){
+            const auto u=std::abs(n.y)>.5f?glm::vec3(1,0,0):glm::normalize(glm::cross(glm::vec3(0,1,0),n));
+            const auto v=glm::cross(n,u);
+            for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
+                const auto a=center+n*half+u*(-half+2*half*x/grid)+v*(-half+2*half*y/grid);
+                const auto du=u*(2*half/grid),dv=v*(2*half/grid);
+                quad(a,a+du,a+du+dv,a+dv,n,(x+y)%2?red:blue);
+            }
+        }
+    }
     if (roughReflection)
     {
         constexpr float edges[] = {-4.f, -1.33f, 1.33f, 4.f};
@@ -87,6 +103,7 @@ inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection
     };
     if (roughReflection)
     {
+        if(translatingObject)return mesh;
         // Identical source objects make the lobe widths easier to compare.
         for (float x : {-2.55f, .88f, 2.55f})
             sphere({x, .48f, -1.45f}, .48f, red);
@@ -98,4 +115,10 @@ inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection
     // Behind the default camera: absent from its raster image, still in the TLAS.
     sphere({0, 1.5f, 7}, .8f, pink);
     return mesh;
+}
+
+inline uint32_t ReflectionMotionVertexCount(const MeshData& mesh){
+    for(const auto& sub:mesh.subMeshes)
+        if(mesh.materials.at(sub.materialId).rayMirror)return mesh.indices.at(sub.firstIndex);
+    return 0;
 }

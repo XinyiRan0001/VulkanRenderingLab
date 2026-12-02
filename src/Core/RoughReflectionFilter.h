@@ -16,6 +16,9 @@ public:
                           VkImageView normal,VkImageView depth,VkSampler,bool verify=false);
     ~RoughReflectionFilter();
     void Update(const UniformBufferObject&,glm::vec4 pose,glm::ivec4 renderState);
+    void SetHitReprojection(bool enabled){m_HitReprojection=enabled;}
+    bool HitReprojection() const {return m_HitReprojection;}
+    void SetRigidTranslation(glm::vec3 value){m_Translation=value;}
     void SetDisplay(int mode);
     int Display() const {return m_Display;}
     void SetDisplayRegion(glm::vec4 region){m_DisplayRegion=region;}
@@ -35,6 +38,10 @@ public:
     void ReadCompleted();
     void MarkSubmitted(){
         m_LastReprojection=m_PreparedReprojection;
+        m_LastHitMotion=m_PreparedHitMotion;m_LastTranslation=m_PreparedTranslation;
+        m_PreviousTranslation=m_PreparedTranslation;
+        m_LastPreviousCamera=m_PreviousCamera;
+        m_PreviousCamera=glm::inverse(m_LastCamera.view)[3];
         m_LastDisplay=m_PreparedDisplay;m_LastDisplayRegion=m_PreparedDisplayRegion;
         m_LastPreviousViewProjection=m_PreviousViewProjection;
         m_PreviousViewProjection=m_LastCamera.proj*m_LastCamera.view;
@@ -48,8 +55,11 @@ public:
 private:
     const LogicalDevice& m_Device;
     VkExtent2D m_Extent;
-    std::unique_ptr<Image> m_Raw,m_Ping,m_Filtered,m_HitGuide,m_Accumulated,m_HistoryImage,m_Geometry,m_PreviousGeometry,m_PreviousHitGuide,m_Status,m_SpatialOnly,m_Presentation;
+    std::unique_ptr<Image> m_Raw,m_Ping,m_Filtered,m_HitGuide,m_Accumulated,m_HistoryImage,m_Geometry,m_PreviousGeometry,m_PreviousHitGuide,m_Status,m_SpatialOnly,m_Presentation,m_HitPosition,m_PreviousHitPosition;
     std::unique_ptr<Buffer> m_Camera,m_Readback;
+    bool m_HitReprojection=false;
+    glm::vec3 m_Translation{},m_PreviousTranslation{},m_PreparedTranslation{},m_LastTranslation{};
+    glm::vec4 m_PreparedHitMotion{},m_LastHitMotion{},m_PreviousCamera{},m_LastPreviousCamera{};
     int m_Display=0,m_PreparedDisplay=0,m_LastDisplay=0;
     glm::vec4 m_DisplayRegion{},m_PreparedDisplayRegion{},m_LastDisplayRegion{};
     bool m_Reprojection=false,m_PreparedReprojection=false,m_LastReprojection=false;
@@ -71,7 +81,7 @@ private:
     VkPipeline m_Temporal=VK_NULL_HANDLE;
     ReflectionHistoryState m_History;
     ReflectionHistoryState::Frame m_LastTemporal{};
-    std::vector<glm::vec4> m_PreviousMean,m_PreviousGeometryData,m_PreviousGuideData;
+    std::vector<glm::vec4> m_PreviousMean,m_PreviousGeometryData,m_PreviousGuideData,m_PreviousHitData;
     void InitializeHistory(const PhysicalDevice&);
     void Release();
 };

@@ -290,6 +290,13 @@ if(BUILD_TESTING)
     add_test(NAME ReflectionHistoryStateTests COMMAND ReflectionHistoryStateTests)
 endif()
 
+if(BUILD_TESTING)
+    add_executable(ReflectionMotionTests tests/ReflectionMotionTests.cpp)
+    target_include_directories(ReflectionMotionTests PRIVATE src)
+    target_link_libraries(ReflectionMotionTests PRIVATE Vulkan::Vulkan glm::glm)
+    add_test(NAME ReflectionMotionTests COMMAND ReflectionMotionTests)
+endif()
+
 
 if(BUILD_TESTING)
     add_executable(LegIKTests tests/LegIKTests.cpp src/Core/LegIK.cpp src/Core/AnimationRig.cpp src/Core/Cgltf.cpp)

@@ -1,4 +1,5 @@
 #pragma once
+#include "Vertex.h"
 #include "PoseControls.h"
 #include "VisibilityStatistics.h"
 #include "ReflectionStatistics.h"
@@ -67,7 +68,7 @@ class SkyboxPipeline;
 class VulkanContext
 {
 public:
-    explicit VulkanContext(Window& window, const std::string& scenePath = "", uint32_t stressCount = 0, bool verifyCulling = false, bool occlusionScene = false, bool mixedScene = false, bool verifyPrepass = false, bool halfAo=false, bool aoMotionScene=false, const std::string& animatedPath="", bool rayScene=false, bool verifyRay=false, bool roughRayScene=false, const std::string& legIkSide="", bool splitRayBlas=false, bool deviceLocalRayTriangles=false, bool deviceLocalSkinningOutput=false, bool deviceLocalSkinningInput=false, bool deviceLocalSkinningDelta=false);
+    explicit VulkanContext(Window& window, const std::string& scenePath = "", uint32_t stressCount = 0, bool verifyCulling = false, bool occlusionScene = false, bool mixedScene = false, bool verifyPrepass = false, bool halfAo=false, bool aoMotionScene=false, const std::string& animatedPath="", bool rayScene=false, bool verifyRay=false, bool roughRayScene=false, const std::string& legIkSide="", bool splitRayBlas=false, bool deviceLocalRayTriangles=false, bool deviceLocalSkinningOutput=false, bool deviceLocalSkinningInput=false, bool deviceLocalSkinningDelta=false, bool reflectionMotionScene=false);
     ~VulkanContext();
     void UpdateUniformBuffer();
     void ConfigurePrepass(int mode,float range=10.f);
@@ -96,6 +97,8 @@ public:
     void SetReflectionTemporal(bool enabled);
     void SetReflectionReprojection(bool enabled);
     void SetReflectionDisplay(int mode);
+    void SetReflectionObjectOffset(float offset);
+    void SetReflectionHitReprojection(bool enabled);
     void ConfigureReflectionSampling(int samples,const std::string& dumpPath="",bool furnace=false);
     void ConfigureAo(float radius,float bias,int samples,bool planeAware=true);
     VkExtent2D Extent() const;
@@ -181,6 +184,9 @@ private:
     std::unique_ptr<CommandManager> m_CommandManager;
     std::unique_ptr<Renderer> m_Renderer;
     std::unique_ptr<Buffer> m_VertexBuffer;
+    uint32_t m_ReflectionMovingVertices=0;
+    std::vector<Vertex> m_ReflectionBaseVertices,m_ReflectionCurrentVertices;
+    std::vector<float> m_ReflectionSubmittedVertices;
     std::unique_ptr<Buffer> m_IndexBuffer;
     std::unique_ptr<Buffer> m_UniformBuffer;
     std::unique_ptr<Buffer> m_InstanceBuffer;

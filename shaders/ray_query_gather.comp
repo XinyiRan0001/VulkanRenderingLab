@@ -24,5 +24,5 @@ void main()
     triangles[triangleIndex].nb = normal(vertexIds.y);
     triangles[triangleIndex].nc = normal(vertexIds.z);
     triangles[triangleIndex].uv01 = vec4(uv(vertexIds.x), uv(vertexIds.y));
-    triangles[triangleIndex].uv2 = vec4(uv(vertexIds.z), 0, 0);
+    triangles[triangleIndex].uv2.xy = uv(vertexIds.z); // Preserve rigid motion identity in .z.
 }
