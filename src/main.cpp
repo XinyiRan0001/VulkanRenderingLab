@@ -139,7 +139,7 @@ int main(int argc, char **argv)
         int rayView=0;
         bool mirrorStyles=true, roughRayScene=false, reflectionDenoise=true, reflectionHitGuidance=true;
         int reflectionSamples=8,reflectionDisplay=0;
-        bool reflectionAdaptive=false;
+        bool reflectionAdaptive=false,reflectionAdaptiveTemporal=true;
         bool reflectionMotionScene=false,reflectionHitReprojection=false,reflectionHitCycle=false,reflectionHistoryBilinear=false,reflectionHistoryCycle=false,reflectionObjectStep=false;
         int reflectionHistorySupport=-1;
         bool reflectionSupportCycle=false,reflectionFixedPhase=false;
@@ -182,6 +182,11 @@ int main(int argc, char **argv)
                 const std::string value=argv[++i];
                 if(value!="auto" && value!="on" && value!="off")throw std::runtime_error("History support must be auto|on|off");
                 reflectionHistorySupport=value=="auto"?-1:value=="on"?1:0;continue;
+            }
+            if(option=="--reflection-adaptive-score" && i+1<argc){
+                const std::string value=argv[++i];
+                if(value!="spatial" && value!="temporal")throw std::runtime_error("Adaptive score must be spatial|temporal");
+                reflectionAdaptiveTemporal=value=="temporal";continue;
             }
             if(option=="--reflection-adaptive" && i+1<argc){
                 const std::string value=argv[++i];
@@ -543,7 +548,7 @@ int main(int argc, char **argv)
                 throw std::runtime_error(
                     "Usage: VulkanRenderingLab [--workbench | --no-workbench] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
                     "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
-                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-adaptive on|off] [--reflection-view result|history|rejection|split|samples] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
+                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-adaptive on|off] [--reflection-adaptive-score spatial|temporal] [--reflection-view result|history|rejection|split|samples] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
                     "[--leg-ik left|right|both|walk|control] [--leg-ik-cycle-test] [--walk-controls-test] [--character-control-test] [--pose-panel-test] [--show-bones] [--animation name] [--animation-time seconds] [--skinning linear|dual-quaternion] "
                     "[--skinning-normals surface|transformed] "
@@ -726,7 +731,7 @@ int main(int argc, char **argv)
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
                                                           aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide,splitRayBlas,deviceLocalRayTriangles,deviceLocalSkinningOutput,deviceLocalSkinningInput,deviceLocalSkinningDelta,reflectionMotionScene);
-            if(reflectionMotionScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);result->SetReflectionHistorySupport(reflectionHistorySupport);result->SetReflectionFixedPhase(reflectionFixedPhase);result->SetReflectionAdaptive(reflectionAdaptive);}
+            if(reflectionMotionScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);result->SetReflectionHistorySupport(reflectionHistorySupport);result->SetReflectionFixedPhase(reflectionFixedPhase);result->SetReflectionAdaptive(reflectionAdaptive);result->SetReflectionAdaptiveTemporal(reflectionAdaptiveTemporal);}
             if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionDisplay(reflectionDisplay);result->SetReflectionReprojection(reflectionReprojection);result->SetReflectionTemporal(reflectionTemporal);}
             if (!animatedPath.empty())
             {

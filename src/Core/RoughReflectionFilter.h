@@ -22,6 +22,8 @@ public:
     void SetFixedPhase(bool enabled){m_FixedPhase=enabled;}
     void SetAdaptive(bool enabled){m_Adaptive=enabled;}
     bool Adaptive() const {return m_Adaptive;}
+    void SetAdaptiveTemporal(bool enabled){m_AdaptiveTemporal=enabled;}
+    bool AdaptiveTemporal() const {return m_AdaptiveTemporal;}
     bool FixedPhase() const {return m_FixedPhase;}
     void SetHistoryBilinear(bool enabled){m_HistoryBilinear=enabled;}
     bool HistoryBilinear() const {return m_HistoryBilinear;}
@@ -52,6 +54,7 @@ public:
         m_LastSamplingPhase=m_PreparedSamplingPhase;m_LastFixedPhase=m_PreparedFixedPhase;
         m_LastDumpPath=m_PreparedDumpPath;
         m_LastAdaptive=m_Adaptive;
+        m_LastAdaptiveTemporal=m_AdaptiveTemporal;
         m_LastHitMotion=m_PreparedHitMotion;m_LastTranslation=m_PreparedTranslation;
         m_PreviousTranslation=m_PreparedTranslation;
         m_LastPreviousCamera=m_PreviousCamera;
@@ -73,6 +76,9 @@ private:
     std::unique_ptr<Buffer> m_Camera,m_Readback;
     std::unique_ptr<Image> m_Sampling;
     bool m_Adaptive=false,m_LastAdaptive=false;
+    bool m_AdaptiveTemporal=true,m_LastAdaptiveTemporal=true;
+    std::unique_ptr<Image> m_Moments,m_PreviousMoments;
+    std::vector<glm::vec4> m_PreviousMomentData;
     int m_HistorySupport=-1,m_PreparedSupportPolicy=-1,m_LastSupportPolicy=-1;
     bool m_PreparedSupport=false,m_LastSupport=false,m_FixedPhase=false,m_PreparedFixedPhase=false,m_LastFixedPhase=false;
     uint32_t m_PreparedSamplingPhase=0,m_LastSamplingPhase=0;

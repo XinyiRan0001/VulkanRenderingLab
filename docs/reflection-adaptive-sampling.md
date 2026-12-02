@@ -2,10 +2,14 @@
 
 The rigid reflection lab supports `--reflection-adaptive on|off` with mean
 budgets of 1–4 samples per rough receiver pixel. The default remains off.
+This page records the spatial-score baseline committed as `f17af97`. The
+[temporal-moment follow-up](reflection-temporal-variance.md) adds current-hit
+validation and is now selected when adaptive sampling is enabled without an
+explicit score. Use `-Score spatial` to reproduce this page's baseline.
 
 ```powershell
-.\tools\run-reflection-motion.ps1 -Adaptive -Samples 2 -View samples
-.\tools\run-reflection-motion.ps1 -Adaptive -Samples 2 -View result
+.\tools\run-reflection-motion.ps1 -Adaptive -Samples 2 -Score spatial -View samples
+.\tools\run-reflection-motion.ps1 -Adaptive -Samples 2 -Score spatial -View result
 ```
 
 The heatmap maps one sample to blue and eight or more to red; nonparticipating

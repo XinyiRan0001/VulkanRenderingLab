@@ -1305,6 +1305,44 @@ layout(set=2,binding=5) uniform FilterCamera{
 layout(set=2,binding=13,rgba32f) uniform writeonly image2D samplingOutput;
 layout(set=2,binding=14) uniform sampler2D samplingHistory;
 layout(set=2,binding=15) uniform sampler2D samplingGeometry;
+layout(set=2,binding=16) uniform sampler2D samplingHit;
+layout(set=2,binding=17) uniform sampler2D samplingHitPosition;
+layout(set=2,binding=18) uniform sampler2D samplingMoments;
+layout(set=2,binding=19,rgba32f) uniform writeonly image2D momentsOutput;
+// Nearest, conservative history for statistics. Color reconstruction may use
+// bilinear history independently; moments never combine unrelated surfaces.
+bool SamplingHistory(vec3 world,float roughness,vec4 hit,vec4 surface,out ivec2 p){
+    p=ivec2(0);
+    if(filterCamera.sequence.w!=0 || filterCamera.sequence.y==0 || filterCamera.sequence.z==0)return false;
+    vec3 expected=world;
+    vec4 clip=filterCamera.previousViewProjection*vec4(world,1);
+    bool rigid=filterCamera.hitMotion.w>.5 && surface.w>=2;
+    if(rigid){
+        vec3 previousHit=surface.xyz-filterCamera.hitMotion.xyz;
+        vec3 virtualHit=vec3(previousHit.x,-previousHit.y,previousHit.z);
+        vec3 direction=virtualHit-filterCamera.previousCamera.xyz;
+        if(previousHit.y<=0 || filterCamera.previousCamera.y<=0 || abs(direction.y)<=1e-6)return false;
+        float t=-filterCamera.previousCamera.y/direction.y;
+        if(t<=0 || t>=1)return false;
+        expected=filterCamera.previousCamera.xyz+t*direction;
+        clip=filterCamera.previousViewProjection*vec4(virtualHit,1);
+    }
+    if(clip.w<=0 || clip.z<0 || clip.z>clip.w)return false;
+    vec2 uv=clip.xy/clip.w*.5+.5;
+    if(any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1))))return false;
+    p=ivec2(uv*vec2(filterCamera.size.xy));
+    vec4 oldGeometry=texelFetch(samplingGeometry,p,0),oldColor=texelFetch(samplingHistory,p,0);
+    float distanceToCamera=length(world-filterCamera.inverseView[3].xyz);
+    if(oldGeometry.w<=0 || distance(expected,oldGeometry.xyz)>=.02+.002*distanceToCamera ||
+       abs(abs(oldColor.a)-roughness)>=.001)return false;
+    vec4 oldHit=texelFetch(samplingHit,p,0),oldSurface=texelFetch(samplingHitPosition,p,0);
+    if(rigid)return oldSurface.w==surface.w && dot(hit.xyz,oldHit.xyz)>.95 &&
+        distance(surface.xyz-filterCamera.hitMotion.xyz,oldSurface.xyz)<.03+.005*distanceToCamera;
+    // Material identity is checked even when hit-motion tracking is disabled.
+    if(oldSurface.w!=surface.w)return false;
+    return (hit.w<0 && oldHit.w<0) || (hit.w>0 && oldHit.w>0 &&
+        dot(hit.xyz,oldHit.xyz)>.95 && abs(hit.w-oldHit.w)<.03*max(1.,hit.w));
+}
 shared uint samplingWeights[64];
 shared uint samplingEligible[64];
 void main(){
@@ -1330,12 +1368,26 @@ void main(){
     }
     uint samples=uint(abs(filterCamera.size.w)),weight=0u;
     bool eligible=receiver && roughness>.1;
+    bool temporalScore=filterCamera.sampling.x!=0 && filterCamera.sampling.y!=0;
+    ivec2 historyPixel=ivec2(0);vec4 previousMoments=vec4(0);bool validMoments=false;
+    if(receiver && temporalScore){
+        hitGuide=ray.settings.x>.5?ReflectionHitGuide(world,normal,normalize(ubo.cameraPosition.xyz-world),hitPosition):vec4(0,0,0,-1);
+        if(eligible && SamplingHistory(world,roughness,hitGuide,hitPosition,historyPixel)){
+            previousMoments=texelFetch(samplingMoments,historyPixel,0);
+            validMoments=previousMoments.z>0;
+        }
+    }
     if(filterCamera.sampling.x!=0){
         if(eligible){
             // Importance uses only completed history, never this frame's samples.
             // Spatial luminance variance is a noise/detail proxy, not temporal variance.
             weight=8u;
-            if(filterCamera.sequence.w==0 && filterCamera.sequence.y!=0){
+            if(temporalScore){
+                float variance=max(0.,previousMoments.y-previousMoments.x*previousMoments.x);
+                float relativeDeviation=clamp(sqrt(variance)/(previousMoments.x+.02),0.,1.);
+                float uncertainty=1.-clamp((previousMoments.z-1.)/7.,0.,1.);
+                weight=validMoments?uint(clamp(1.+7.*relativeDeviation+5.*uncertainty+2.*roughness,1.,16.)):16u;
+            }else if(filterCamera.sequence.w==0 && filterCamera.sequence.y!=0){
                 vec4 oldGeometry=texelFetch(samplingGeometry,pixel,0);
                 vec4 oldColor=texelFetch(samplingHistory,pixel,0);
                 bool valid=oldGeometry.w>0 && distance(oldGeometry.xyz,world)<.03 &&
@@ -1378,12 +1430,21 @@ void main(){
                 radiance=TraceRoughReflection(world,normal,normalize(ubo.cameraPosition.xyz-world),
                                               roughness,vec3(.75,.77,.8),samples,filterCamera.size.w<0,uint(filterCamera.sequence.x),pixel,hit,distance);
             }
-            hitGuide=ray.settings.x>.5?
+            if(!temporalScore)hitGuide=ray.settings.x>.5?
                 ReflectionHitGuide(world,normal,normalize(ubo.cameraPosition.xyz-world),hitPosition):vec4(0,0,0,-1);
             outputValue=vec4(radiance,hit?roughness:-roughness);
     }
     imageStore(roughRawOutput,pixel,outputValue);
     imageStore(roughHitOutput,pixel,hitGuide);
     imageStore(roughHitPositionOutput,pixel,hitPosition);
+    vec4 moments=vec4(0);
+    if(eligible && temporalScore){
+        float luminance=dot(max(outputValue.rgb,vec3(0)),vec3(.2126,.7152,.0722));
+        float age=validMoments?min(previousMoments.z+1.,32.):1.;
+        vec2 values=vec2(luminance,luminance*luminance);
+        moments=vec4(validMoments?mix(previousMoments.xy,values,1./age):values,age,
+                     validMoments?float(historyPixel.y*filterCamera.size.x+historyPixel.x+1):0.);
+    }
+    imageStore(momentsOutput,pixel,moments);
 }
 #endif

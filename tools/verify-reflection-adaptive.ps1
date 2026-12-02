@@ -7,7 +7,7 @@ try {
     New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
     $env:VK_INSTANCE_LAYERS='VK_LAYER_KHRONOS_validation'
     $env:VK_LAYER_VALIDATE_SYNC='1'
-    $common=@('--reflection-motion-scene','--reflection-hit-reprojection','on','--width','641','--height','361')
+    $common=@('--reflection-motion-scene','--reflection-hit-reprojection','on','--width','641','--height','361','--reflection-adaptive-score','spatial')
     function RunCase($name,$arguments){
         $prefix=Join-Path $OutputDirectory $name
         & .\build\Release\VulkanRenderingLab.exe @common @arguments *> "$prefix.log"

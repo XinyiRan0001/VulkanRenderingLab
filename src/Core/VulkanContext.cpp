@@ -4160,6 +4160,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const auto animation=m_AnimationControls;
     const int rayDisplay=m_RoughFilter?m_RoughFilter->Display():0;
     const int raySupport=m_RoughFilter?m_RoughFilter->HistorySupport():-1;
+    const bool rayAdaptiveTemporal=!m_RoughFilter || m_RoughFilter->AdaptiveTemporal();
     const bool rayAdaptive=m_RoughFilter && m_RoughFilter->Adaptive();
     const bool rayFixedPhase=m_RoughFilter && m_RoughFilter->FixedPhase();
     const bool rayHistoryBilinear=m_RoughFilter && m_RoughFilter->HistoryBilinear();
@@ -4172,7 +4173,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const bool rayFiltered=!m_Reflections || m_Reflections->Filtered();
     const bool rayStylized=m_Reflections && m_Reflections->Stylized();
     const bool rayEnabled=m_Reflections && m_Reflections->Enabled();const int rayDebug=m_Reflections?m_Reflections->Debug():0;
-    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,rayHistoryBilinear,raySupport,rayFixedPhase,rayAdaptive,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
+    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,rayHistoryBilinear,raySupport,rayFixedPhase,rayAdaptive,rayAdaptiveTemporal,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
         std::apply([&](const auto&... member) { ((context.*(member.first)=member.second),...); },fields);
         context.m_CommandManager->SetSkyboxEnabled(context.m_EnableSkybox);
         context.ConfigureAo(ao.x,ao.y,int(ao.z),planeAware);
@@ -4188,7 +4189,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
         context.m_ControlTestInput=controlInput;context.m_ControlTestOverride=controlOverride;context.m_ControlDebug=controlDebug;
         if(context.m_AnimationRig){context.m_AnimationControls=animation;context.m_AnimationControls.scrubbing=false;context.m_AnimationControls.modeDirty=context.m_AnimationControls.discontinuity=true;}
         if(context.m_Reflections){context.SetRayReflections(rayEnabled,rayDebug);context.m_Reflections->SetStylized(rayStylized);context.m_Reflections->SetFiltered(rayFiltered);}
-        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);context.SetReflectionDisplay(rayDisplay);context.SetReflectionHitReprojection(rayHitReprojection);context.SetReflectionHistoryBilinear(rayHistoryBilinear);context.SetReflectionHistorySupport(raySupport);context.SetReflectionFixedPhase(rayFixedPhase);context.SetReflectionAdaptive(rayAdaptive);}
+        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);context.SetReflectionDisplay(rayDisplay);context.SetReflectionHitReprojection(rayHitReprojection);context.SetReflectionHistoryBilinear(rayHistoryBilinear);context.SetReflectionHistorySupport(raySupport);context.SetReflectionFixedPhase(rayFixedPhase);context.SetReflectionAdaptive(rayAdaptive);context.SetReflectionAdaptiveTemporal(rayAdaptiveTemporal);}
     };
 }
 
@@ -4317,6 +4318,9 @@ void VulkanContext::SetReflectionDisplay(int mode){
     if(m_RoughFilter)m_RoughFilter->SetDisplay(mode);
     if(m_Reflections)m_Reflections->SetPresentation(mode);
     if(m_WorkbenchState)m_WorkbenchState->reflectionDisplay=mode;
+}
+void VulkanContext::SetReflectionAdaptiveTemporal(bool enabled){
+    if(m_RoughFilter)m_RoughFilter->SetAdaptiveTemporal(enabled);
 }
 void VulkanContext::SetReflectionAdaptive(bool enabled){
     if(m_RoughFilter)m_RoughFilter->SetAdaptive(enabled);

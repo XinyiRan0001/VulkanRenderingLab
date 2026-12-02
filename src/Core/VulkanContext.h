@@ -98,6 +98,7 @@ public:
     void SetReflectionReprojection(bool enabled);
     void SetReflectionDisplay(int mode);
     void SetReflectionAdaptive(bool enabled);
+    void SetReflectionAdaptiveTemporal(bool enabled);
     void SetReflectionObjectOffset(float offset);
     void SetReflectionHitReprojection(bool enabled);
     void SetReflectionHistoryBilinear(bool enabled);
