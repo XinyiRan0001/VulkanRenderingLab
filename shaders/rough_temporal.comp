@@ -16,6 +16,17 @@ layout(binding=8,rgba32f) uniform writeonly image2D geometryImage;
 layout(binding=9,rgba32f) uniform writeonly image2D statusImage;
 layout(binding=10) uniform sampler2D hitPositionTexture;
 layout(binding=11) uniform sampler2D previousHitPositionTexture;
+int rigidTap(ivec2 p,vec3 receiver,vec4 surface,vec3 normal,float roughness,float receiverTolerance,float hitTolerance,
+             out vec4 color,out vec4 oldGeometry){
+    color=texelFetch(historyTexture,p,0);
+    oldGeometry=texelFetch(previousGeometry,p,0);
+    if(oldGeometry.w<=0 || distance(receiver,oldGeometry.xyz)>=receiverTolerance)return 5;
+    if(abs(abs(color.a)-roughness)>=.001)return 6;
+    vec4 oldHit=texelFetch(previousHitGuide,p,0),oldSurface=texelFetch(previousHitPositionTexture,p,0);
+    if(oldSurface.w!=surface.w || dot(normal,oldHit.xyz)<=.95 ||
+       distance(surface.xyz-camera.hitMotion.xyz,oldSurface.xyz)>=hitTolerance)return 7;
+    return 8;
+}
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
     if(any(greaterThanEqual(pixel,camera.size.xy)))return;
@@ -65,6 +76,9 @@ void main(){
             vec4 oldGeometry=texelFetch(previousGeometry,p,0);
             vec4 hit=texelFetch(hitGuide,pixel,0),oldHit=texelFetch(previousHitGuide,p,0);
             float tolerance=.02+.002*length(geometry.xyz-camera.inverseView[3].xyz);
+            vec3 historyColor=previous.rgb;
+            float historyAge=oldGeometry.w,weightSum=0;
+            bool bilinear=hitPath>0 && camera.temporal.z!=0;
             bool sameHit=(hit.w<0 && oldHit.w<0) ||
                 (hit.w>0 && oldHit.w>0 && dot(hit.xyz,oldHit.xyz)>.95 && abs(hit.w-oldHit.w)<.03*max(1.,hit.w));
             if(hitPath>0){
@@ -74,8 +88,25 @@ void main(){
             }
             status=oldGeometry.w<=0 || distance(expectedReceiver,oldGeometry.xyz)>=tolerance?5:
                 abs(abs(previous.a)-abs(current.a))>=.001?6:!sameHit?7:8;
-            if(oldGeometry.w>0 && distance(expectedReceiver,oldGeometry.xyz)<tolerance &&
-               abs(abs(previous.a)-abs(current.a))<.001 && sameHit){
+            bool accepted=status==8;
+            if(bilinear){
+                vec2 location=uv*vec2(camera.size.xy)-.5,fraction=fract(location);
+                ivec2 base=ivec2(floor(location));
+                vec3 sum=vec3(0);float ageSum=0;
+                float hitTolerance=.03+.005*length(geometry.xyz-camera.inverseView[3].xyz);
+                for(int y=0;y<2;++y)for(int x=0;x<2;++x){
+                    ivec2 q=base+ivec2(x,y);
+                    float weight=(x!=0?fraction.x:1-fraction.x)*(y!=0?fraction.y:1-fraction.y);
+                    if(weight<=0 || any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,camera.size.xy)))continue;
+                    vec4 color,oldReceiver;
+                    int reason=rigidTap(q,expectedReceiver,surface,hit.xyz,abs(current.a),tolerance,hitTolerance,color,oldReceiver);
+                    if(reason!=8)continue;
+                    sum+=weight*color.rgb;ageSum+=weight*oldReceiver.w;weightSum+=weight;
+                }
+                accepted=weightSum>1e-6;
+                if(accepted){historyColor=sum/weightSum;historyAge=ageSum;status=8;}
+            }
+            if(accepted){
                 vec3 low=current.rgb,high=current.rgb;
                 for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
                     ivec2 q=clamp(pixel+ivec2(x,y),ivec2(0),camera.size.xy-1);
@@ -84,8 +115,8 @@ void main(){
                         low=min(low,sampleValue.rgb);high=max(high,sampleValue.rgb);
                     }
                 }
-                geometry.w=min(oldGeometry.w+1,8.);
-                result.rgb=mix(clamp(previous.rgb,low,high),current.rgb,1./geometry.w);
+                geometry.w=min(historyAge+1,8.);
+                result.rgb=mix(clamp(historyColor,low,high),current.rgb,1./geometry.w);
             }
         }
     }

@@ -16,6 +16,8 @@ public:
                           VkImageView normal,VkImageView depth,VkSampler,bool verify=false);
     ~RoughReflectionFilter();
     void Update(const UniformBufferObject&,glm::vec4 pose,glm::ivec4 renderState);
+    void SetHistoryBilinear(bool enabled){m_HistoryBilinear=enabled;}
+    bool HistoryBilinear() const {return m_HistoryBilinear;}
     void SetHitReprojection(bool enabled){m_HitReprojection=enabled;}
     bool HitReprojection() const {return m_HitReprojection;}
     void SetRigidTranslation(glm::vec3 value){m_Translation=value;}
@@ -38,6 +40,7 @@ public:
     void ReadCompleted();
     void MarkSubmitted(){
         m_LastReprojection=m_PreparedReprojection;
+        m_LastHistoryBilinear=m_PreparedHistoryBilinear;
         m_LastHitMotion=m_PreparedHitMotion;m_LastTranslation=m_PreparedTranslation;
         m_PreviousTranslation=m_PreparedTranslation;
         m_LastPreviousCamera=m_PreviousCamera;
@@ -57,7 +60,7 @@ private:
     VkExtent2D m_Extent;
     std::unique_ptr<Image> m_Raw,m_Ping,m_Filtered,m_HitGuide,m_Accumulated,m_HistoryImage,m_Geometry,m_PreviousGeometry,m_PreviousHitGuide,m_Status,m_SpatialOnly,m_Presentation,m_HitPosition,m_PreviousHitPosition;
     std::unique_ptr<Buffer> m_Camera,m_Readback;
-    bool m_HitReprojection=false;
+    bool m_HitReprojection=false,m_HistoryBilinear=false,m_PreparedHistoryBilinear=false,m_LastHistoryBilinear=false;
     glm::vec3 m_Translation{},m_PreviousTranslation{},m_PreparedTranslation{},m_LastTranslation{};
     glm::vec4 m_PreparedHitMotion{},m_LastHitMotion{},m_PreviousCamera{},m_LastPreviousCamera{};
     int m_Display=0,m_PreparedDisplay=0,m_LastDisplay=0;

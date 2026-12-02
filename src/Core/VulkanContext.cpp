@@ -1531,6 +1531,7 @@ void VulkanContext::SetupCameraControls()
                 if(key==GLFW_KEY_EQUAL){c.Activate(AnimationControls::Faster);return;}
             }
             if (action == GLFW_PRESS) {
+                if(context->m_ReflectionMovingVertices && key==GLFW_KEY_F5){context->SetReflectionHistoryBilinear(!context->m_RoughFilter->HistoryBilinear());return;}
                 if(context->m_ReflectionMovingVertices && key==GLFW_KEY_Y){context->SetReflectionHitReprojection(!context->m_RoughFilter->HitReprojection());return;}
                 if(context->m_LegIk && key==GLFW_KEY_Y){context->SetLegIkEnabled(!context->m_LegIkEnabled);return;}
                 if(context->m_RoughFilter && key==GLFW_KEY_Q){if(context->m_WorkbenchState)context->SetReflectionReprojection(true);context->SetReflectionTemporal(!context->m_RoughFilter->TemporalEnabled());return;}
@@ -1840,7 +1841,7 @@ void VulkanContext::UpdateWindowTitle(double deltaTime)
     std::ostringstream title;
 
     title << "Vulkan Rendering Lab";
-    if(m_ReflectionMovingVertices)title<<" | Rigid hit motion "<<(m_RoughFilter->HitReprojection()?"ON":"OFF")<<" [Y]";
+    if(m_ReflectionMovingVertices)title<<" | Rigid hit motion "<<(m_RoughFilter->HitReprojection()?"ON":"OFF")<<" [Y] | History "<<(m_RoughFilter->HistoryBilinear()?"bilinear":"nearest")<<" [F5]";
 
     if(m_Reflections)
         title << " | RQ " << (m_Reflections->Enabled()?"ON":"OFF")
@@ -4158,6 +4159,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const auto controlInput=m_ControlTestInput;const bool controlOverride=m_ControlTestOverride,controlDebug=m_ControlDebug;
     const auto animation=m_AnimationControls;
     const int rayDisplay=m_RoughFilter?m_RoughFilter->Display():0;
+    const bool rayHistoryBilinear=m_RoughFilter && m_RoughFilter->HistoryBilinear();
     const bool rayHitReprojection=m_RoughFilter && m_RoughFilter->HitReprojection();
     const bool rayReprojection=m_RoughFilter && m_RoughFilter->Reprojection();
     const bool rayTemporal=m_RoughFilter && m_RoughFilter->TemporalEnabled();
@@ -4167,7 +4169,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const bool rayFiltered=!m_Reflections || m_Reflections->Filtered();
     const bool rayStylized=m_Reflections && m_Reflections->Stylized();
     const bool rayEnabled=m_Reflections && m_Reflections->Enabled();const int rayDebug=m_Reflections?m_Reflections->Debug():0;
-    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
+    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,rayHistoryBilinear,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
         std::apply([&](const auto&... member) { ((context.*(member.first)=member.second),...); },fields);
         context.m_CommandManager->SetSkyboxEnabled(context.m_EnableSkybox);
         context.ConfigureAo(ao.x,ao.y,int(ao.z),planeAware);
@@ -4183,7 +4185,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
         context.m_ControlTestInput=controlInput;context.m_ControlTestOverride=controlOverride;context.m_ControlDebug=controlDebug;
         if(context.m_AnimationRig){context.m_AnimationControls=animation;context.m_AnimationControls.scrubbing=false;context.m_AnimationControls.modeDirty=context.m_AnimationControls.discontinuity=true;}
         if(context.m_Reflections){context.SetRayReflections(rayEnabled,rayDebug);context.m_Reflections->SetStylized(rayStylized);context.m_Reflections->SetFiltered(rayFiltered);}
-        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);context.SetReflectionDisplay(rayDisplay);context.SetReflectionHitReprojection(rayHitReprojection);}
+        if(context.m_RoughFilter){context.m_RoughFilter->SetHitGuidance(rayHitGuidance);context.m_RoughFilter->SetSamples(raySamples);context.m_RoughFilter->SetFurnace(rayFurnace);context.m_RoughFilter->SetReprojection(rayReprojection);context.m_RoughFilter->SetTemporal(rayTemporal);context.SetReflectionDisplay(rayDisplay);context.SetReflectionHitReprojection(rayHitReprojection);context.SetReflectionHistoryBilinear(rayHistoryBilinear);}
     };
 }
 
@@ -4513,7 +4515,7 @@ RoughReflectionReport VulkanContext::GetRoughReflectionReport() const {
     report.available=true; report.enabled=m_Reflections->Enabled(); report.filtered=m_Reflections->Filtered();
     report.temporal=m_RoughFilter->TemporalEnabled(); report.samples=m_RoughFilter->Samples();
     report.reprojection=m_RoughFilter->Reprojection();report.display=m_RoughFilter->Display();
-    report.hitReprojection=m_RoughFilter->HitReprojection();
+    report.hitReprojection=m_RoughFilter->HitReprojection();report.historyBilinear=m_RoughFilter->HistoryBilinear();
     report.timingValid=m_Renderer->HasTiming();
     if(report.timingValid) {
         const auto& timing=m_Renderer->LastTiming();
@@ -4536,5 +4538,13 @@ void VulkanContext::SetReflectionHitReprojection(bool enabled){
     if(m_RoughFilter && m_RoughFilter->HitReprojection()!=enabled){
         m_RoughFilter->SetHitReprojection(enabled);
         std::cout<<"[Reflection Hit Motion] "<<(enabled?"ON":"OFF")<<" rigid translation experiment [Y]"<<std::endl;
+    }
+}
+
+void VulkanContext::SetReflectionHistoryBilinear(bool enabled){
+    if(enabled && !m_ReflectionMovingVertices)throw std::runtime_error("Bilinear hit history currently requires the rigid reflection experiment");
+    if(m_RoughFilter && m_RoughFilter->HistoryBilinear()!=enabled){
+        m_RoughFilter->SetHistoryBilinear(enabled);
+        std::cout<<"[Reflection History Sampling] "<<(enabled?"bilinear":"nearest")<<" [F5]"<<std::endl;
     }
 }

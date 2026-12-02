@@ -297,6 +297,13 @@ if(BUILD_TESTING)
     add_test(NAME ReflectionMotionTests COMMAND ReflectionMotionTests)
 endif()
 
+if(BUILD_TESTING)
+    add_executable(ReflectionHistorySamplingTests tests/ReflectionHistorySamplingTests.cpp)
+    target_include_directories(ReflectionHistorySamplingTests PRIVATE src)
+    target_link_libraries(ReflectionHistorySamplingTests PRIVATE glm::glm)
+    add_test(NAME ReflectionHistorySamplingTests COMMAND ReflectionHistorySamplingTests)
+endif()
+
 
 if(BUILD_TESTING)
     add_executable(LegIKTests tests/LegIKTests.cpp src/Core/LegIK.cpp src/Core/AnimationRig.cpp src/Core/Cgltf.cpp)

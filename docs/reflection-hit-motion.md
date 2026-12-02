@@ -15,6 +15,9 @@ reflection path or enable reflected motion in the normal workbench.
 ```
 
 Y toggles rigid hit reprojection; the window title and console identify its state.
+F5 selects nearest or [validity-weighted bilinear history](reflection-history-sampling.md).
+The default remains nearest; `run-reflection-motion.ps1 -History bilinear` starts
+the alternative sampler explicitly.
 Changing it starts fresh history. Q toggles reflection temporal history and B
 switches the displayed Raw/Filtered result. Keep the default camera and light for
 a controlled comparison. The default box translation is
