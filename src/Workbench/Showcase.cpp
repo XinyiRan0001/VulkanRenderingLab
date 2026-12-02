@@ -1,5 +1,6 @@
 #include "Showcase.h"
 #include <stdexcept>
+#include <cmath>
 
 namespace {
 const std::array<ShowcasePreset,ShowcaseCount> Presets{{
@@ -23,6 +24,13 @@ const std::array<ShowcasePreset,ShowcaseCount> Presets{{
          {"Hi-Z occlusion","Compare occlusion enabled and disabled. The visible scene should remain stable while hidden work and timing may change.","Timing depends on camera and occluder coverage; a live toggle is not a controlled benchmark.",ShowcaseTechnique::Occlusion},
          {"Frustum filtering","Compare frustum testing on and off. Watch submitted instance counts as you orbit the camera; Hi-Z remains an independent setting.","GPU compaction still runs with frustum testing off. Survivor counts are not visible-pixel counts.",ShowcaseTechnique::Culling},
          {"Shadow contribution","Compare PCSS shadows with no shadows. Inspect object grounding and soft shadow boundaries.","The existing shadow-map pass may still be recorded when shadow composition is disabled.",ShowcaseTechnique::Shadows}
+     }}},
+    {"Reflection sampling lab",
+     "Compare fixed and adaptive ray budgets in one rigid scene. Inspect sampling, temporal variation and rejected history.",
+     "","",true,true,false,0,0,14,{{
+         {"Equal sampling budget","Pause the object and switch Fixed, Spatial or Temporal. All use the same average rough-pixel budget.","Adaptive allocation has mixed image-quality results and has not demonstrated a speedup.",ShowcaseTechnique::AdaptiveSampling},
+         {"Reflected-hit history","Compare translation-aware history with receiver-only history during motion or a visibility step.","One translated object and a flat receiver; the ideal hit approximates a rough reflection lobe.",ShowcaseTechnique::HitHistory},
+         {"Temporal reconstruction","Compare temporal history enabled and disabled, then inspect rejection and variance views.","History clipping and spatial filtering trade noise against detail. Live timings are not a controlled benchmark.",ShowcaseTechnique::TemporalHistory}
      }}}
 }};
 }
@@ -33,6 +41,7 @@ const ShowcasePreset& GetShowcase(int id) {
 const ShowcasePreset& SelectShowcase(WorkbenchState& state,int id) {
     const auto& preset=GetShowcase(id); // Validate before changing live session state.
     state=WorkbenchState{}; state.scene=id;
+    if(id==3){state.reflectionSamples=2;state.reflectionTemporal=true;}
     return preset;
 }
 void RequestShowcase(WorkbenchState& state,int id) { GetShowcase(id); state.requestedScene=id; }
@@ -47,8 +56,28 @@ bool TechniqueEnabled(const WorkbenchState& s,ShowcaseTechnique technique) {
         case ShowcaseTechnique::Occlusion: return s.occlusion;
         case ShowcaseTechnique::Culling: return s.culling;
         case ShowcaseTechnique::Shadows: return s.shadow!=0;
+        case ShowcaseTechnique::AdaptiveSampling: return s.labPolicy!=0;
+        case ShowcaseTechnique::HitHistory: return s.labHitHistory;
+        case ShowcaseTechnique::TemporalHistory: return s.reflectionTemporal;
     }
     return false;
+}
+
+const char* ReflectionLabPolicyName(int id){
+    static const char* names[]={"Fixed","Spatial score","Temporal score"};
+    if(id<0 || id>2)throw std::out_of_range("Invalid reflection sampling policy");
+    return names[id];
+}
+const char* ReflectionLabPresetName(int id){
+    static const char* names[]={"Stationary convergence","Continuous motion","Visibility step"};
+    if(id<0 || id>2)throw std::out_of_range("Invalid reflection motion preset");
+    return names[id];
+}
+double ReflectionLabOffset(int preset,double time){
+    ReflectionLabPresetName(preset);
+    if(preset==0)return 0;
+    if(preset==2)return time<1.?-2.:.5;
+    return .7*std::sin(time*2.094395102);
 }
 
 const RoughComparisonPreset& GetRoughComparison(int id) {

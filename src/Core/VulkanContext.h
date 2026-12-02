@@ -176,6 +176,8 @@ private:
     std::unique_ptr<LogicalDevice> m_LogicalDevice;
     std::unique_ptr<RayQueryReflections> m_Reflections;
     std::unique_ptr<RoughReflectionFilter> m_RoughFilter;
+    int m_RoughTimedPolicy=0,m_RoughTimedSamples=0;
+    uint32_t m_RoughTimingTag=0;
     std::unique_ptr<Swapchain> m_Swapchain;
     std::unique_ptr<RenderPass> m_RenderPass;
     std::unique_ptr<DescriptorSetLayout>

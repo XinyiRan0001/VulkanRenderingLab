@@ -140,6 +140,9 @@ void RoughReflectionFilter::Release(){
     if(m_Pool)vkDestroyDescriptorPool(d,m_Pool,nullptr);if(m_SetLayout)vkDestroyDescriptorSetLayout(d,m_SetLayout,nullptr);
 }
 void RoughReflectionFilter::Update(const UniformBufferObject& ubo,glm::vec4 pose,glm::ivec4 renderState){
+    m_PreparedAdaptive=m_Adaptive;m_PreparedAdaptiveTemporal=m_AdaptiveTemporal;
+    m_PreparedSamples=m_Samples;m_PreparedFurnace=m_Furnace;m_PreparedHitGuidance=m_HitGuidance;
+    m_PreparedTimingTag=m_TimingTag;
     m_LastCamera=ubo;
     m_PreparedReprojection=m_Reprojection;
     m_PreparedHistoryBilinear=m_HistoryBilinear;
@@ -199,7 +202,7 @@ void RoughReflectionFilter::Record(VkCommandBuffer cmd,VkDescriptorSet camera,Vk
     vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,m_TemporalLayout,0,1,&m_TemporalSet,0,nullptr);
     vkCmdDispatch(cmd,(m_Extent.width+7)/8,(m_Extent.height+7)/8,1);
     VkImageMemoryBarrier copies[10]{};
-    const int historyImageCount=m_Adaptive && m_AdaptiveTemporal?10:8;
+    const int historyImageCount=m_PreparedAdaptive && m_PreparedAdaptiveTemporal?10:8;
     const VkImage historyImages[]={m_Accumulated->GetHandle(),m_HistoryImage->GetHandle(),
         m_Geometry->GetHandle(),m_PreviousGeometry->GetHandle(),m_HitGuide->GetHandle(),m_PreviousHitGuide->GetHandle(),m_HitPosition->GetHandle(),m_PreviousHitPosition->GetHandle(),m_Moments->GetHandle(),m_PreviousMoments->GetHandle()};
     for(int i=0;i<historyImageCount;++i){
@@ -476,6 +479,11 @@ void RoughReflectionFilter::ReadCompleted(){
                 {1,.7f,.05f},{1,.05f,.08f},{.85f,.05f,1},{1,.3f,.02f},{.05f,.8f,.25f}};
             if(status.x<0 || status.x>8 || !std::isfinite(status.x))throw std::runtime_error("Invalid diagnostic reason");
             expectedPresentation=glm::vec4(colors[int(status.x)],raw.a);
+        }else if(m_LastDisplay==5){
+            const auto moments=data[count*10+i];
+            const float squared=moments.x*moments.x;
+            const float variation=std::clamp(std::sqrt(std::max(0.f,moments.y-squared))/(moments.x+.02f),0.f,1.f);
+            expectedPresentation=glm::vec4(moments.z>0?glm::mix(glm::vec3(.02f,.12f,.8f),glm::vec3(1,.85f,.05f),variation):glm::vec3(.08f),raw.a);
         }else if(m_LastDisplay==4){
             const float samples=data[count*9+i].x;
             expectedPresentation=glm::vec4(samples==0?glm::vec3(.02f):glm::mix(glm::vec3(.03f,.12f,.8f),glm::vec3(1,.15f,.02f),std::clamp((samples-1)/7,0.f,1.f)),raw.a);
@@ -608,6 +616,6 @@ void RoughReflectionFilter::InitializeHistory(const PhysicalDevice& physical){
 }
 
 void RoughReflectionFilter::SetDisplay(int mode){
-    if(mode<0 || mode>4)throw std::runtime_error("Reflection display must be 0..4");
+    if(mode<0 || mode>5)throw std::runtime_error("Reflection display must be 0..5");
     m_Display=mode;
 }

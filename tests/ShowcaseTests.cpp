@@ -1,6 +1,7 @@
 #include "Workbench/Showcase.h"
 #include <iostream>
 #include <stdexcept>
+#include <cmath>
 
 void Check(bool value,const char* message) { if(!value) throw std::runtime_error(message); }
 int main() {
@@ -43,6 +44,15 @@ int main() {
         rejected=false;
         try { GetRoughComparison(RoughComparisonCount); } catch(const std::out_of_range&) { rejected=true; }
         Check(rejected,"invalid rough comparison preset accepted");
+        const auto& lab=SelectShowcase(state,3);
+        Check(lab.rayQuery && lab.roughReflections && !lab.asset[0] && state.reflectionSamples==2 && state.reflectionTemporal && state.labPolicy==0,
+              "reflection lab needs a rigid scene and bounded fixed baseline");
+        Check(ReflectionLabOffset(0,10)==0 && ReflectionLabOffset(2,.999)==-2 && ReflectionLabOffset(2,1)==.5,
+              "stationary/visibility-step motion contract changed");
+        Check(std::abs(ReflectionLabOffset(1,.75)-.7)<1e-6,"continuous motion amplitude changed");
+        state.labPolicy=2;state.labTime=2;state.labPlaying=false;state.labRevision=20;
+        SelectShowcase(state,3);
+        Check(state.labPolicy==0 && state.labTime==0 && state.labPlaying && state.labRevision==1,"lab reset leaked experiment state");
         std::cout << "Showcase session transition checks passed\n";
         return 0;
     } catch(const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

@@ -4,7 +4,7 @@
 
 class VulkanContext;
 
-enum class ShowcaseTechnique { MirrorStyles, Reflections, AmbientOcclusion, Denoising, SampleBudget, Occlusion, Culling, Shadows };
+enum class ShowcaseTechnique { MirrorStyles, Reflections, AmbientOcclusion, Denoising, SampleBudget, Occlusion, Culling, Shadows, AdaptiveSampling, HitHistory, TemporalHistory };
 struct ShowcaseStep {
     const char* title;
     const char* observation;
@@ -29,10 +29,14 @@ struct WorkbenchState {
     float radius = .5f, bias = .025f;
     int reflectionDisplay = 0;
     bool reflectionTemporal = false;
+    int labPolicy=0,labPreset=1;
+    bool labPlaying=true,labHitHistory=true;
+    double labTime=0;
+    uint32_t labRevision=1;
     bool help = false, visibilityInspector = false, roughPoseLocked = false;
     int inspectorGroup = 0, inspectorInstance = -1, inspectorMip = 0;
 };
-constexpr int ShowcaseCount = 3;
+constexpr int ShowcaseCount = 4;
 const ShowcasePreset& GetShowcase(int id);
 const ShowcasePreset& SelectShowcase(WorkbenchState&,int id);
 void RequestShowcase(WorkbenchState&,int id);
@@ -45,3 +49,10 @@ constexpr int RoughComparisonCount=4;
 const RoughComparisonPreset& GetRoughComparison(int id);
 void SetRoughComparisonPose(VulkanContext&,WorkbenchState&,bool locked);
 void ApplyRoughComparison(VulkanContext&,WorkbenchState&,int preset);
+void ApplyReflectionLabPolicy(VulkanContext&,WorkbenchState&,int policy);
+void ApplyReflectionLabPreset(VulkanContext&,WorkbenchState&,int preset);
+void AdvanceReflectionLab(VulkanContext&,WorkbenchState&,double delta);
+const char* ReflectionLabPolicyName(int policy);
+const char* ReflectionLabPresetName(int preset);
+double ReflectionLabOffset(int preset,double time);
+void DrawReflectionLab(VulkanContext&,WorkbenchState&);

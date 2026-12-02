@@ -14,9 +14,9 @@ Build Release, then launch without arguments or double-click **Launch Workbench.
 .\build\Release\VulkanRenderingLab.exe
 ```
 
-The default interface opens **Animated mirrors**, with a scene selector, live render settings, animation controls and GPU profiling. Switch to **Rough reflections** or **GPU visibility** from the left panel. Each showcase offers a three-step guided comparison with observation goals, baseline/technique toggles and explicit limitations. **Reset showcase** restores its scene, parameters, camera and animation for another presentation. Drag the scene to orbit; use the wheel to zoom.
+The default interface opens **Animated mirrors**, with a scene selector, live render settings, animation controls and GPU profiling. Switch to **Rough reflections**, **GPU visibility**, or **Reflection sampling lab** from the left panel. Each showcase offers a three-step guided comparison with observation goals, baseline/technique toggles and explicit limitations. **Reset showcase** restores its scene, parameters, camera and animation for another presentation. Drag the scene to orbit; use the wheel to zoom.
 
-The separate rigid reflection lab includes an experimental [fixed-budget adaptive sampler](docs/reflection-adaptive-sampling.md), with per-tile budget verification, a sample-count heatmap and fixed 1/2/4-spp quality comparisons. It remains an explicit experiment rather than a default quality or performance improvement.
+The [reflection sampling lab](docs/reflection-lab-workbench.md) brings fixed, spatial-score and temporal-score sampling into the same interface, with stationary/moving/visibility-step presets, sample-count and temporal-variation views, and GPU timings labeled with the completed configuration. Open it directly with `--workbench-lab`. The underlying [adaptive sampling experiment](docs/reflection-adaptive-sampling.md) has mixed quality results and no demonstrated speedup; the lab starts with fixed 2-spp sampling.
 
 ![Renderer workbench](docs/images/renderer-workbench.png)
 

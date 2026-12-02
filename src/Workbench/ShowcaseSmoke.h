@@ -8,3 +8,5 @@ void ExerciseShowcaseSmokeFrame(VulkanContext&,WorkbenchState&,int frame,const s
 void ExerciseVisibilitySmokeFrame(VulkanContext&,WorkbenchState&,int frame,const std::string& capturePrefix);
 
 void ExerciseRoughReflectionSmokeFrame(VulkanContext&,WorkbenchState&,int frame,const std::string& capturePrefix);
+void QueueReflectionLabSmokeRequest(WorkbenchState&,int frame);
+void ExerciseReflectionLabSmokeFrame(VulkanContext&,WorkbenchState&,int frame,const std::string& capturePrefix);

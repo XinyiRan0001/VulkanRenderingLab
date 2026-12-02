@@ -1,6 +1,6 @@
 # Renderer workbench
 
-The default application is a portfolio-facing rendering workbench. It organizes the renderer around three curated showcases rather than a list of command-line switches. It is a rendering presentation and inspection tool, not a general-purpose scene authoring engine.
+The default application is a portfolio-facing rendering workbench. It organizes the renderer around four curated showcases rather than a list of command-line switches. It is a rendering presentation and inspection tool, not a general-purpose scene authoring engine.
 
 ## Start
 
@@ -17,6 +17,7 @@ On Windows, double-click `Launch Workbench.cmd` to start with the correct asset/
 - **Animated mirrors** is the opening scene: a GPU-skinned glTF character, PBR objects, two stylized mirrors and HDR lighting. Toggle mirror styles or reflections to see their contribution. Pause or scrub animation to inspect a pose.
 - **Rough reflections** demonstrates BRDF-weighted ray sampling and guided filtering. Change reflection sample count to inspect the noise/cost tradeoff.
 - **GPU visibility** demonstrates multiple geometry groups, compute frustum/Hi-Z visibility and indexed indirect draws. Compare frustum testing and Hi-Z occlusion settings, inspect completed GPU counts, and open the embedded Hi-Z inspector.
+- **Reflection sampling lab** integrates fixed, spatial-score and temporal-score sampling, three motion presets, sample/variation/rejection views and configuration-labeled GPU timings. Open directly with `--workbench-lab`; see the [lab guide](reflection-lab-workbench.md). Its live controls demonstrate an experiment with mixed image-quality results, not a proven optimization.
 
 The left panel explains the selected showcase and offers a three-step guided comparison. Each step states what to inspect and a limitation. Use the arrows to move between steps, then Show baseline / Show technique to compare. Moving to another step restores the previous step to its technique-enabled state. Comparisons leave diagnostic views and enable required prerequisites, such as reflections for mirror styles and GPU culling for Hi-Z. Other manual settings remain available in the inspector.
 

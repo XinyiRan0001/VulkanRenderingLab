@@ -103,6 +103,7 @@ int main(int argc, char **argv)
         }
         bool workbench = argc == 1;
         auto workbenchState = std::make_shared<WorkbenchState>();
+        bool workbenchLab=false,workbenchLabTest=false;
         bool workbenchSmoke = false, workbenchVisibilityTest = false, workbenchRoughTest = false;
         bool renderdocCapture = false;
         bool aoCycleTest = false;
@@ -183,6 +184,8 @@ int main(int argc, char **argv)
                 if(value!="auto" && value!="on" && value!="off")throw std::runtime_error("History support must be auto|on|off");
                 reflectionHistorySupport=value=="auto"?-1:value=="on"?1:0;continue;
             }
+            if(option=="--workbench-lab"){workbench=true;workbenchLab=true;continue;}
+            if(option=="--workbench-lab-test"){workbench=true;workbenchLab=workbenchLabTest=true;continue;}
             if(option=="--reflection-adaptive-score" && i+1<argc){
                 const std::string value=argv[++i];
                 if(value!="spatial" && value!="temporal")throw std::runtime_error("Adaptive score must be spatial|temporal");
@@ -414,8 +417,8 @@ int main(int argc, char **argv)
             else if(option == "--reflection-view" && i+1<argc){
                 std::string value=argv[++i];
                 if(value=="result")reflectionDisplay=0;else if(value=="history")reflectionDisplay=1;
-                else if(value=="rejection")reflectionDisplay=2;else if(value=="split")reflectionDisplay=3;else if(value=="samples")reflectionDisplay=4;
-                else throw std::runtime_error("Reflection view must be result|history|rejection|split|samples");
+                else if(value=="rejection")reflectionDisplay=2;else if(value=="split")reflectionDisplay=3;else if(value=="samples")reflectionDisplay=4;else if(value=="variance")reflectionDisplay=5;
+                else throw std::runtime_error("Reflection view must be result|history|rejection|split|samples|variance");
             }
             else if(option == "--reflection-temporal-mode" && i+1<argc){
                 std::string value=argv[++i];
@@ -548,7 +551,7 @@ int main(int argc, char **argv)
                 throw std::runtime_error(
                     "Usage: VulkanRenderingLab [--workbench | --no-workbench] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
                     "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
-                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-adaptive on|off] [--reflection-adaptive-score spatial|temporal] [--reflection-view result|history|rejection|split|samples] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
+                    "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-adaptive on|off] [--reflection-adaptive-score spatial|temporal] [--reflection-view result|history|rejection|split|samples|variance] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
                     "[--leg-ik left|right|both|walk|control] [--leg-ik-cycle-test] [--walk-controls-test] [--character-control-test] [--pose-panel-test] [--show-bones] [--animation name] [--animation-time seconds] [--skinning linear|dual-quaternion] "
                     "[--skinning-normals surface|transformed] "
@@ -585,16 +588,19 @@ int main(int argc, char **argv)
             shadowMode=workbenchState->shadow; paused=true; yaw=preset.yaw; pitch=preset.pitch;
             yawSpecified=pitchSpecified=true; rayEnabled=workbenchState->reflections; mirrorStyles=workbenchState->styles;
             reflectionDenoise=workbenchState->denoising; reflectionSamples=workbenchState->reflectionSamples;
-            reflectionTemporal=false;
+            reflectionMotionScene=scene==3;
+            reflectionReprojection=reflectionTemporal=scene==3;reflectionHitReprojection=scene==3;
+            reflectionAdaptive=false;reflectionAdaptiveTemporal=true;reflectionHistoryBilinear=false;
+            reflectionHistorySupport=-1;reflectionFixedPhase=false;reflectionDisplay=0;
             hiZInspector=false; culling=true; occlusion=true;
         };
         if (workbench) {
-            if(int(workbenchSmoke)+int(workbenchVisibilityTest)+int(workbenchRoughTest)>1) throw std::runtime_error("Workbench test modes cannot be combined");
+            if(int(workbenchSmoke)+int(workbenchVisibilityTest)+int(workbenchRoughTest)+int(workbenchLabTest)>1) throw std::runtime_error("Workbench test modes cannot be combined");
             if (!rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() ||
                 verifyRay || verifyPrepass || verifyCulling || !legIkSide.empty() ||
                 aoCycleTest || temporalCycle || aoResolutionCycle || rayCycle || reflectionTemporalCycle)
                 throw std::runtime_error("Workbench uses curated showcases. Use --no-workbench for automated diagnostics and benchmarks.");
-            selectShowcase(workbenchVisibilityTest?2:workbenchRoughTest?1:0);
+            selectShowcase(workbenchLab?3:workbenchVisibilityTest?2:workbenchRoughTest?1:0);
             bool explicitWidth=false, explicitHeight=false;
             for(int i=1;i<argc;++i) { explicitWidth|=std::string(argv[i])=="--width"; explicitHeight|=std::string(argv[i])=="--height"; }
             if(!explicitWidth) width=1600;
@@ -602,6 +608,7 @@ int main(int argc, char **argv)
             if(workbenchSmoke && !frameLimit) frameLimit=32;
             if(workbenchVisibilityTest && !frameLimit) frameLimit=24;
             if(workbenchRoughTest && !frameLimit) frameLimit=32;
+            if(workbenchLabTest && !frameLimit) frameLimit=40;
         }
         if (!aoTimingPath.empty())
         {
@@ -700,7 +707,7 @@ int main(int argc, char **argv)
             reflectionSamples=256;reflectionDenoise=false;reflectionTemporal=false;paused=true;cameraSweep=0;
             if(!animatedPath.empty() && animationFrozen<0)animationFrozen=.52f;
         }
-        if(reflectionMotionScene && (!animatedPath.empty() || workbench || (!reflectionReprojection && (!std::isfinite(reflectionObjectOffset) || reflectionHitReprojection)) || cameraSweep!=0 || !paused || !rayTimingPath.empty()))throw std::runtime_error("Rigid reflection experiment requires fixed camera/light, motion temporal mode, no character/workbench/ray timing");
+        if(reflectionMotionScene && (!animatedPath.empty() || (workbench && workbenchState->scene!=3) || (!reflectionReprojection && (!std::isfinite(reflectionObjectOffset) || reflectionHitReprojection)) || cameraSweep!=0 || !paused || !rayTimingPath.empty()))throw std::runtime_error("Rigid reflection experiment requires fixed camera/light, motion temporal mode, no character/workbench/ray timing");
         if(reflectionMotionScene && (temporalAo || prepassMode==8))throw std::runtime_error("Rigid reflection experiment does not supply primary vertex motion; temporal AO/motion view are unavailable");
         if(reflectionHitCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("Hit cycle requires rigid motion scene and --frames >=12");
         if(reflectionSupportCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("Support cycle requires rigid scene and --frames >=12");
@@ -714,7 +721,7 @@ int main(int argc, char **argv)
         if(reflectionTemporalCycle && (!roughRayScene || frameLimit<8))throw std::runtime_error("Reflection temporal cycle requires rough scene and --frames >=8");
         if(reflectionSamples<1 || reflectionSamples>256)throw std::runtime_error("Reflection samples must be 1..256");
         if(reflectionAdaptive && (!reflectionMotionScene || reflectionSamples>4 || reflectionFurnace || reflectionReference))throw std::runtime_error("Adaptive sampling requires rigid scene, budget 1..4 and no reference/furnace mode");
-        if(reflectionDisplay==4 && !reflectionMotionScene)throw std::runtime_error("Sampling heatmap requires rigid reflection lab");
+        if(reflectionDisplay>=4 && !reflectionMotionScene)throw std::runtime_error("Sampling heatmap requires rigid reflection lab");
         if(!reflectionDump.empty() && (!roughRayScene || !verifyRay))throw std::runtime_error("Reflection dumps require rough scene and --verify-ray-query");
         if(rayScene && (!scenePath.empty() || stressCount || aoMotionScene || motionInstanceTest || !aoTimingPath.empty() || !benchmarkPath.empty()))throw std::runtime_error("Ray Query scene cannot combine other scenes or timing harnesses");
         if((verifyRay || rayCycle || rayView) && !rayScene)throw std::runtime_error("Ray diagnostics require --ray-query-scene");
@@ -829,6 +836,7 @@ int main(int argc, char **argv)
             window.PollEvents();
 
             if(workbench) {
+                if(workbenchLabTest) QueueReflectionLabSmokeRequest(*workbenchState,frames);
                 if(workbenchSmoke) QueueShowcaseSmokeRequest(*workbenchState,frames);
                 if(workbenchRoughTest && frames==28) RequestShowcaseReset(*workbenchState);
                 if(workbenchVisibilityTest && frames==18) RequestShowcaseReset(*workbenchState);
@@ -842,6 +850,8 @@ int main(int argc, char **argv)
                 if(workbenchSmoke) ExerciseShowcaseSmokeFrame(*context,*workbenchState,frames,capturePath);
                 if(workbenchVisibilityTest) ExerciseVisibilitySmokeFrame(*context,*workbenchState,frames,capturePath);
                 if(workbenchRoughTest) ExerciseRoughReflectionSmokeFrame(*context,*workbenchState,frames,capturePath);
+                if(workbenchLabTest) ExerciseReflectionLabSmokeFrame(*context,*workbenchState,frames,capturePath);
+                AdvanceReflectionLab(*context,*workbenchState,frameLimit?(frames?1./60.:0.):deltaTime);
             }
 
             if (aoResolutionCycle)
@@ -971,7 +981,7 @@ int main(int argc, char **argv)
                 if(!posePanelTest && frames==20)context->Playback()->playing=false;
                 if(!posePanelTest && frames==23)context->Playback()->playing=true;
             }
-            if(reflectionMotionScene){
+            if(reflectionMotionScene && !workbench){
                 const float time=frameLimit?float(frames)/60.f:float(glfwGetTime());
                 const float offset=reflectionObjectStep?(frames<4?-2.f:.5f):std::isfinite(reflectionObjectOffset)?reflectionObjectOffset:.7f*std::sin(time*2.094395102f);
                 context->SetReflectionObjectOffset(offset);

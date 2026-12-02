@@ -15,6 +15,7 @@ layout(binding=9,rgba32f) uniform image2D spatialOnlyImage;
 layout(binding=10) uniform sampler2D statusTexture;
 layout(binding=11,rgba32f) uniform writeonly image2D presentationImage;
 layout(binding=13,rgba32f) uniform readonly image2D samplingImage;
+layout(binding=19,rgba32f) uniform readonly image2D momentsImage;
 layout(push_constant) uniform Filter{int stepSize;} spatial;
 vec4 readSource(ivec2 pixel){
     if(spatial.stepSize==-1)return imageLoad(rawImage,pixel);
@@ -79,6 +80,11 @@ void main(){
             const vec3 colors[9]=vec3[](vec3(0),vec3(.08),vec3(.25),vec3(.15,.35,1),
                 vec3(1,.7,.05),vec3(1,.05,.08),vec3(.85,.05,1),vec3(1,.3,.02),vec3(.05,.8,.25));
             presented.rgb=colors[clamp(int(status.x),0,8)];
+        }else if(mode==5){
+            vec4 moments=imageLoad(momentsImage,pixel);
+            precise float variance=moments.y-moments.x*moments.x;
+            float variation=clamp(sqrt(max(0.,variance))/(moments.x+.02),0.,1.);
+            presented.rgb=moments.z>0?mix(vec3(.02,.12,.8),vec3(1,.85,.05),variation):vec3(.08);
         }else if(mode==4){
             float count=imageLoad(samplingImage,pixel).x;
             presented.rgb=count==0?vec3(.02):mix(vec3(.03,.12,.8),vec3(1,.15,.02),clamp((count-1.)/7.,0.,1.));

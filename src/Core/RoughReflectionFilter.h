@@ -24,6 +24,10 @@ public:
     bool Adaptive() const {return m_Adaptive;}
     void SetAdaptiveTemporal(bool enabled){m_AdaptiveTemporal=enabled;}
     bool AdaptiveTemporal() const {return m_AdaptiveTemporal;}
+    void SetTimingTag(uint32_t tag){m_TimingTag=tag;}
+    uint32_t LastTimingTag() const {return m_LastTimingTag;}
+    int LastSamples() const {return m_LastSamples;}
+    int LastPolicy() const {return !m_LastAdaptive?0:m_LastAdaptiveTemporal?2:1;}
     bool FixedPhase() const {return m_FixedPhase;}
     void SetHistoryBilinear(bool enabled){m_HistoryBilinear=enabled;}
     bool HistoryBilinear() const {return m_HistoryBilinear;}
@@ -53,8 +57,9 @@ public:
         m_LastSupport=m_PreparedSupport;m_LastSupportPolicy=m_PreparedSupportPolicy;
         m_LastSamplingPhase=m_PreparedSamplingPhase;m_LastFixedPhase=m_PreparedFixedPhase;
         m_LastDumpPath=m_PreparedDumpPath;
-        m_LastAdaptive=m_Adaptive;
-        m_LastAdaptiveTemporal=m_AdaptiveTemporal;
+        m_LastAdaptive=m_PreparedAdaptive;
+        m_LastAdaptiveTemporal=m_PreparedAdaptiveTemporal;
+        m_LastTimingTag=m_PreparedTimingTag;
         m_LastHitMotion=m_PreparedHitMotion;m_LastTranslation=m_PreparedTranslation;
         m_PreviousTranslation=m_PreparedTranslation;
         m_LastPreviousCamera=m_PreviousCamera;
@@ -63,7 +68,7 @@ public:
         m_LastPreviousViewProjection=m_PreviousViewProjection;
         m_PreviousViewProjection=m_LastCamera.proj*m_LastCamera.view;
         m_LastTemporal=m_History.Current();m_History.Submit();m_Pending=bool(m_Readback);
-        m_LastSamples=m_Samples;m_LastFurnace=m_Furnace;m_LastHitGuidance=m_HitGuidance;
+        m_LastSamples=m_PreparedSamples;m_LastFurnace=m_PreparedFurnace;m_LastHitGuidance=m_PreparedHitGuidance;
     }
     void Record(VkCommandBuffer,VkDescriptorSet camera,VkDescriptorSet rays,VkQueryPool) const;
     VkImageView RawView() const { return m_Raw->GetView(); }
@@ -76,6 +81,9 @@ private:
     std::unique_ptr<Buffer> m_Camera,m_Readback;
     std::unique_ptr<Image> m_Sampling;
     bool m_Adaptive=false,m_LastAdaptive=false;
+    bool m_PreparedAdaptive=false,m_PreparedAdaptiveTemporal=true,m_PreparedFurnace=false,m_PreparedHitGuidance=true;
+    int m_PreparedSamples=8;
+    uint32_t m_TimingTag=0,m_PreparedTimingTag=0,m_LastTimingTag=0;
     bool m_AdaptiveTemporal=true,m_LastAdaptiveTemporal=true;
     std::unique_ptr<Image> m_Moments,m_PreviousMoments;
     std::vector<glm::vec4> m_PreviousMomentData;

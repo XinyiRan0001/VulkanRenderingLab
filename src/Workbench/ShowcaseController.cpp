@@ -1,8 +1,13 @@
 #include "Showcase.h"
 #include "../Core/VulkanContext.h"
 #include <stdexcept>
+#include <algorithm>
 
 void ApplyShowcaseTechnique(VulkanContext& context,WorkbenchState& s,ShowcaseTechnique technique,bool enabled) {
+    if(s.scene==3){
+        context.SetReflectionDisplay(0);++s.labRevision;
+        s.reflections=s.denoising=true;context.SetRayReflections(true);context.SetReflectionDenoise(true);
+    }
     // Guided comparisons always show the final result rather than an unrelated
     // diagnostic attachment. Ensure prerequisite features are active as well.
     if(s.view!=0) { s.view=0; context.ConfigurePrepass(s.ao?7:0,10.f); }
@@ -30,7 +35,34 @@ void ApplyShowcaseTechnique(VulkanContext& context,WorkbenchState& s,ShowcaseTec
             s.culling=enabled; context.SetCulling(enabled,false); break;
         case ShowcaseTechnique::Shadows:
             s.shadow=enabled?3:0; context.SetWorkbenchShadow(s.shadow); break;
+        case ShowcaseTechnique::AdaptiveSampling:
+            ApplyReflectionLabPolicy(context,s,enabled?2:0);break;
+        case ShowcaseTechnique::HitHistory:
+            s.labHitHistory=enabled;context.SetReflectionHitReprojection(enabled);++s.labRevision;break;
+        case ShowcaseTechnique::TemporalHistory:
+            s.reflectionTemporal=enabled;context.SetReflectionTemporal(enabled);++s.labRevision;break;
     }
+}
+
+void ApplyReflectionLabPolicy(VulkanContext& context,WorkbenchState& state,int policy){
+    ReflectionLabPolicyName(policy);
+    if(state.scene!=3)throw std::runtime_error("Sampling policies require the reflection lab");
+    state.labPolicy=policy;++state.labRevision;
+    context.SetReflectionAdaptive(policy!=0);context.SetReflectionAdaptiveTemporal(policy==2);
+    context.ConfigureReflectionSampling(state.reflectionSamples);
+}
+void ApplyReflectionLabPreset(VulkanContext& context,WorkbenchState& state,int preset){
+    ReflectionLabPresetName(preset);
+    if(state.scene!=3)throw std::runtime_error("Motion presets require the reflection lab");
+    state.labPreset=preset;state.labTime=0;state.labPlaying=true;++state.labRevision;
+    context.ResetMotionHistory();context.ResetWorkbenchCamera();
+    // Apply vertex movement at the next frame boundary, before uniforms are
+    // prepared. UI actions run after the current frame's uniform update.
+}
+void AdvanceReflectionLab(VulkanContext& context,WorkbenchState& state,double delta){
+    if(state.scene!=3)return;
+    if(state.labPlaying)state.labTime+=std::clamp(delta,0.,.1);
+    context.SetReflectionObjectOffset(float(ReflectionLabOffset(state.labPreset,state.labTime)));
 }
 
 void SetRoughComparisonPose(VulkanContext& context,WorkbenchState& state,bool locked) {

@@ -4,6 +4,62 @@
 #include <cmath>
 #include <iostream>
 
+void QueueReflectionLabSmokeRequest(WorkbenchState& state,int frame){
+    if(frame==30)RequestShowcase(state,1);
+    if(frame==32)RequestShowcase(state,3);
+    if(frame==36)RequestShowcaseReset(state);
+}
+void ExerciseReflectionLabSmokeFrame(VulkanContext& context,WorkbenchState& state,int frame,const std::string& capture){
+    if(frame==30 || frame==31){
+        if(state.scene!=1 || !context.Playback() || context.GetRoughReflectionReport().samples!=8)
+            throw std::runtime_error("Leaving the reflection lab did not restore the rough showcase");
+        return;
+    }
+    if(state.scene!=3 || context.Playback())throw std::runtime_error("Reflection lab must own a rigid scene without a character");
+    if(frame==0)ApplyReflectionLabPreset(context,state,0);
+    if(frame==4 || frame==8){
+        const auto before=context.GetRoughReflectionReport();
+        ApplyReflectionLabPolicy(context,state,frame==4?1:2);
+        if(before.timingValid && before.timingTag==state.labRevision)throw std::runtime_error("Old timing mislabeled as new strategy");
+        if(frame==8){context.SetReflectionDisplay(5);++state.labRevision;}
+    }
+    if(frame==12){ApplyReflectionLabPreset(context,state,1);context.SetReflectionDisplay(4);}
+    if(frame==16){ApplyReflectionLabPreset(context,state,2);state.labTime=.95;context.SetReflectionDisplay(2);}
+    if(frame==21){state.labPlaying=false;++state.labRevision;}
+    if(frame==22){state.halfAo=true;context.SetHalfAo(true);}
+    if(frame==25){
+        const auto r=context.GetRoughReflectionReport();
+        if(!context.HalfAo() || state.labPlaying || state.labPreset!=2 || r.policy!=2 || r.samples!=2 || r.display!=2 || !r.hitReprojection || !r.temporal)
+            throw std::runtime_error("Lab settings lost through renderer rebuilding");
+    }
+    if(frame==26){context.SetReflectionDisplay(5);++state.labRevision;}
+    if(frame==29){
+        for(const auto technique:{ShowcaseTechnique::AdaptiveSampling,ShowcaseTechnique::HitHistory,ShowcaseTechnique::TemporalHistory}){
+            ApplyShowcaseTechnique(context,state,technique,false);
+            if(TechniqueEnabled(state,technique))throw std::runtime_error("Lab guide baseline failed");
+            ApplyShowcaseTechnique(context,state,technique,true);
+            if(!TechniqueEnabled(state,technique) || state.reflectionDisplay!=0)throw std::runtime_error("Lab guide technique failed");
+        }
+    }
+    if(frame==5 || frame==9 || frame==27){
+        const auto r=context.GetRoughReflectionReport();
+        if(r.timingValid && r.timingTag==state.labRevision)throw std::runtime_error("A preceding GPU interval was attributed to the newly submitted controls");
+    }
+    if(frame==3 || frame==7 || frame==11 || frame==15 || frame==20 || frame==28 || frame==35 || frame==39){
+        const auto r=context.GetRoughReflectionReport();
+        if(!r.timingValid || r.policy!=state.labPolicy || r.timedPolicy!=state.labPolicy || r.timedSamples!=state.reflectionSamples ||
+           r.timingTag!=state.labRevision || !std::isfinite(r.traceMs) || r.traceMs<=0)
+            throw std::runtime_error("Lab timing provenance or controls mismatch");
+        std::cout<<"[Reflection Lab] frame="<<frame<<" policy="<<r.policy<<" preset="<<state.labPreset<<" budget="<<r.samples
+                 <<" view="<<r.display<<" timing_tag="<<r.timingTag<<" trace_ms="<<r.traceMs<<std::endl;
+        if(!capture.empty())context.CaptureNextFrame(capture+".lab-frame"+std::to_string(frame)+".png");
+    }
+    if(frame==35 || frame==39){
+        if(state.labPolicy!=0 || state.labPreset!=1 || state.halfAo || state.reflectionDisplay || !state.labPlaying || !state.labHitHistory || !state.reflectionTemporal)
+            throw std::runtime_error("Lab selection/reset did not restore defaults");
+    }
+}
+
 void QueueShowcaseSmokeRequest(WorkbenchState& state,int frame) {
     if(frame==10 || frame==20 || frame==30)
         RequestShowcase(state,frame==10?1:frame==20?2:0);

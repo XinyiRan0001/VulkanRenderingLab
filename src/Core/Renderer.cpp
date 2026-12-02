@@ -97,7 +97,7 @@ bool Renderer::DrawFrame()
 
         if (m_CommandManager.GetGpuTimingResult(timing))
         {
-            m_LastTiming=timing; m_TimingValid=true;
+            m_LastTiming=timing; m_TimingValid=true;++m_TimingSerial;
             if(m_AoTimingFile.is_open() && ++m_AoTimingSeen>m_AoTimingWarmup && m_AoTimingWritten<m_AoTimingExpected) {
                 if (!m_RayTiming) m_AoTimingFile<<std::setprecision(10)<<m_AoTimingWritten<<','<<timing.skinningMs<<','<<timing.prepassMs<<','<<timing.ssaoMs<<','<<timing.blurMs<<','<<timing.resolveMs<<','<<timing.temporalMs<<','<<timing.mainPassMs<<','<<timing.totalGpuMs<<'\n';
                 if (m_RayTiming) {

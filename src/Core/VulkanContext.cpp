@@ -3905,6 +3905,7 @@ void VulkanContext::UpdateUniformBuffer()
             m_RoughFilter->SetDisplayRegion(region*glm::vec4(float(Extent().width)/width,float(Extent().height)/height,float(Extent().width)/width,float(Extent().height)/height));
         }
     }
+    if(m_RoughFilter && m_WorkbenchState)m_RoughFilter->SetTimingTag(m_WorkbenchState->labRevision);
     if(m_RoughFilter)m_RoughFilter->Update(ubo,
         glm::vec4(float(m_AnimationClip),m_CharacterControl?float(m_CharacterControl->Current().poseRevision):m_AnimationTime,m_AnimationControls.dual?1.f:0.f,m_AnimationControls.surface?1.f:0.f),
         glm::ivec4(m_Reflections->Enabled()?1:0,m_Reflections->Filtered()?1:0,m_Reflections->Debug(),0));
@@ -4010,7 +4011,12 @@ void VulkanContext::DrawFrame()
         m_Workbench->Build(*this,m_Renderer->LastTiming(),m_Renderer->HasTiming());
         if(m_AoRebuild) return;
     }
-    if(!m_Renderer->DrawFrame()) return;
+    const auto timingSerial=m_Renderer->TimingSerial();
+    const bool submitted=m_Renderer->DrawFrame();
+    if(m_RoughFilter && m_Renderer->TimingSerial()!=timingSerial){
+        m_RoughTimedPolicy=m_RoughFilter->LastPolicy();m_RoughTimedSamples=m_RoughFilter->LastSamples();m_RoughTimingTag=m_RoughFilter->LastTimingTag();
+    }
+    if(!submitted)return;
     if(m_ReflectionMovingVertices){
         m_ReflectionSubmittedVertices.resize(m_ReflectionCurrentVertices.size()*sizeof(Vertex)/sizeof(float));
         std::memcpy(m_ReflectionSubmittedVertices.data(),m_ReflectionCurrentVertices.data(),m_ReflectionCurrentVertices.size()*sizeof(Vertex));
@@ -4314,7 +4320,7 @@ void VulkanContext::ConfigureReflectionSampling(int samples,const std::string& d
 }
 
 void VulkanContext::SetReflectionDisplay(int mode){
-    if(mode<0 || mode>4)throw std::runtime_error("Reflection display must be 0..4");
+    if(mode<0 || mode>5)throw std::runtime_error("Reflection display must be 0..5");
     if(m_RoughFilter)m_RoughFilter->SetDisplay(mode);
     if(m_Reflections)m_Reflections->SetPresentation(mode);
     if(m_WorkbenchState)m_WorkbenchState->reflectionDisplay=mode;
@@ -4524,6 +4530,8 @@ RoughReflectionReport VulkanContext::GetRoughReflectionReport() const {
     if(!m_RoughFilter || !m_Reflections) return report;
     report.available=true; report.enabled=m_Reflections->Enabled(); report.filtered=m_Reflections->Filtered();
     report.temporal=m_RoughFilter->TemporalEnabled(); report.samples=m_RoughFilter->Samples();
+    report.policy=!m_RoughFilter->Adaptive()?0:m_RoughFilter->AdaptiveTemporal()?2:1;
+    report.timedPolicy=m_RoughTimedPolicy;report.timedSamples=m_RoughTimedSamples;report.timingTag=m_RoughTimingTag;
     report.reprojection=m_RoughFilter->Reprojection();report.display=m_RoughFilter->Display();
     report.hitReprojection=m_RoughFilter->HitReprojection();report.historyBilinear=m_RoughFilter->HistoryBilinear();report.supportPolicy=m_RoughFilter->HistorySupport();
     report.timingValid=m_Renderer->HasTiming();

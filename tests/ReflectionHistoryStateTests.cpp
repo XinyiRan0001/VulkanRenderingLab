@@ -19,6 +19,11 @@ int main(){
         state.Invalidate();f=state.Prepare(key);
         Require(f.reset && f.previous==0 && f.phase==phase,"Explicit seek/camera reset must reject history without restarting samples");state.Submit();
         Require(state.Prepare(key).previous==1,"Explicit reset must allow subsequent history reuse");
+        state.Invalidate();state.Submit();
+        Require(state.Prepare(key).reset && state.Current().previous==0,"UI reset after Prepare must survive submission of the already prepared frame");
+        Require(state.Prepare(key).reset && state.Current().previous==0,"Repreparing an unsubmitted frame must not consume the pending reset");
+        state.Submit();
+        Require(!state.Prepare(key).reset && state.Current().previous==1,"Deferred reset must clear once, then permit reuse");
         auto invalid=key;invalid[0]=std::numeric_limits<float>::quiet_NaN();
         Require(state.Prepare(invalid).previous==0,"Non-finite state must reset");state.Submit();
         Require(state.Prepare(key).previous==0,"Non-finite predecessor must not be reused");

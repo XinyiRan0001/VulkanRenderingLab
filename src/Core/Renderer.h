@@ -27,6 +27,7 @@ public:
     void SetWorkbench(Workbench* ui) { m_Workbench = ui; }
     const CommandManager::GpuTimingResult& LastTiming() const { return m_LastTiming; }
     bool HasTiming() const { return m_TimingValid; }
+    uint64_t TimingSerial() const { return m_TimingSerial; }
     bool NeedsRebuild() const { return m_NeedsRebuild; }
     void CaptureNextFrame(const std::string& path) { m_CapturePath = path; }
     void WaitForFrame() const;
@@ -48,6 +49,7 @@ private:
     bool m_HasSubmittedFrame = false;
     Workbench* m_Workbench = nullptr;
     CommandManager::GpuTimingResult m_LastTiming{};
+    uint64_t m_TimingSerial=0;
     bool m_TimingValid = false;
     std::ofstream m_AoTimingFile;
     bool m_RayTiming = false;

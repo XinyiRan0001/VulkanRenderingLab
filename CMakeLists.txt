@@ -23,6 +23,7 @@ target_link_libraries(renderer_ui PUBLIC Vulkan::Vulkan glfw)
 add_executable(VulkanRenderingLab
     src/main.cpp
     src/Workbench/Workbench.cpp
+    src/Workbench/ReflectionLabPanel.cpp
     src/Workbench/Showcase.cpp
     src/Workbench/ShowcaseController.cpp
     src/Workbench/ShowcaseSmoke.cpp

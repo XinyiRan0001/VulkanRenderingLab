@@ -181,19 +181,20 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     ImGui::Spacing(); Label("LIMITATION");
     ImGui::TextWrapped("%s",step.limitation);
     ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
-    ImGui::TextWrapped("Pause animation for a steady comparison. Reset showcase restores its starting view and settings.");
+    ImGui::TextWrapped(state.scene==3?"Pause the object for a fixed-pose comparison. Replay preset restarts motion and history.":"Pause animation for a steady comparison. Reset showcase restores its starting view and settings.");
     ImGui::End();
 
     Panel("Inspector", {w-right,top}, {right,h-top});
     Label("RENDER SETTINGS"); ImGui::TextWrapped("%s",SceneName(state.scene)); ImGui::Separator();
-    if (ImGui::CollapsingHeader("Lighting & shadows", state.scene==2?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Lighting & shadows", (state.scene==2 || state.scene==3)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##shadows", &state.shadow, "No shadows\0Hard shadows\0PCF shadows\0PCSS shadows\0"))
             context.SetWorkbenchShadow(state.shadow);
     }
-    if (state.scene<2 && ImGui::CollapsingHeader("Ray-query reflections",ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (ImGui::Checkbox("Reflections",&state.reflections)) context.SetRayReflections(state.reflections);
-        if (state.scene==0) {
+    if (state.scene!=2 && ImGui::CollapsingHeader("Ray-query reflections",ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (state.scene!=3 && ImGui::Checkbox("Reflections",&state.reflections)) context.SetRayReflections(state.reflections);
+        if(state.scene==3)DrawReflectionLab(context,state);
+        else if (state.scene==0) {
             if (ImGui::Checkbox("Mirror-specific styles",&state.styles)) context.SetMirrorStyles(state.styles);
             ImGui::TextWrapped("Turn styles off to compare with PBR mirror shading.");
         } else {
@@ -298,7 +299,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             ImGui::TextWrapped("Cyan: projected bound. Colored region: cells used by the Hi-Z query. Purple: depth padding.");
         }
     }
-    if (ImGui::CollapsingHeader("Ambient occlusion",state.scene==2?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Ambient occlusion",(state.scene==2 || state.scene==3)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::Checkbox("SSAO composition",&state.ao)) { state.view=0; context.ConfigurePrepass(state.ao?7:0,10.f); }
         if (ImGui::Checkbox("Temporal accumulation",&state.temporalAo)) context.SetTemporalAo(state.temporalAo);
         if (ImGui::Checkbox("Half resolution",&state.halfAo)) context.SetHalfAo(state.halfAo);
@@ -309,7 +310,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     }
     if (ImGui::CollapsingHeader("Diagnostic view")) {
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::Combo("##view",&state.view,"Final shading\0View normals\0Linear depth\0Raw AO\0Filtered AO\0Motion vectors\0")) {
+        if (ImGui::Combo("##view",&state.view,state.scene==3?"Final shading\0View normals\0Linear depth\0Raw AO\0Filtered AO\0":"Final shading\0View normals\0Linear depth\0Raw AO\0Filtered AO\0Motion vectors\0")) {
             const int modes[]={state.ao?7:0,1,2,5,6,8}; context.ConfigurePrepass(modes[state.view],10.f);
         }
         ImGui::TextWrapped("Diagnostic views replace final shading.");
@@ -338,7 +339,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     // Only this title strip captures input; the scene below stays interactive.
     Panel("Viewport title", {left,top}, {std::max(1.f,w-left-right),34},ImGuiWindowFlags_NoScrollbar);
     ImGui::TextUnformatted(SceneName(state.scene)); ImGui::SameLine(); ImGui::TextColored(accent," / LIVE"); ImGui::End();
-    if(state.scene==1 && state.reflectionDisplay==3){
+    if((state.scene==1 || state.scene==3) && state.reflectionDisplay==3){
         const auto region=Viewport(int(w),int(h));
         const char* names[]={"RAW","SPATIAL ONLY","TEMPORAL + SPATIAL"};
         auto* overlay=ImGui::GetForegroundDrawList();
@@ -355,16 +356,23 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         m_MeanTotal=m_MeanTotal==0?timing.totalGpuMs:m_MeanTotal*.92+timing.totalGpuMs*.08;
         m_History[m_HistoryOffset]=float(timing.totalGpuMs); m_HistoryOffset=(m_HistoryOffset+1)%180;
     }
-    ImGui::TextColored(accent,"GPU FRAME (EMA)"); ImGui::SameLine();
-    if (valid) ImGui::Text("%.3f ms",m_MeanTotal); else ImGui::TextUnformatted("Waiting for timestamps...");
+    if(state.scene==3){
+        const auto report=context.GetRoughReflectionReport();
+        const bool matching=valid && report.timingValid && report.timingTag==state.labRevision && report.timedPolicy==state.labPolicy && report.timedSamples==state.reflectionSamples;
+        if(matching)ImGui::Text("Completed: %s / %d avg spp / %s",ReflectionLabPolicyName(report.timedPolicy),report.timedSamples,ReflectionLabPresetName(state.labPreset));
+        else ImGui::TextUnformatted("Waiting for a completed frame with the selected settings...");
+        if(!matching)valid=false;
+    }
+    ImGui::TextColored(accent,state.scene==3?"GPU FRAME (LATEST)":"GPU FRAME (EMA)"); ImGui::SameLine();
+    if (valid) ImGui::Text("%.3f ms",state.scene==3?timing.totalGpuMs:m_MeanTotal); else ImGui::TextUnformatted("Waiting for timestamps...");
     ImGui::SameLine(); ImGui::TextColored(muted," | %.0f FPS",io.Framerate);
     ImGui::TextColored(muted,"%s",m_GpuName);
-    ImGui::PlotLines("##frame",m_History,180,m_HistoryOffset,nullptr,0.f,
+    if(state.scene!=3)ImGui::PlotLines("##frame",m_History,180,m_HistoryOffset,nullptr,0.f,
         std::max(4.f,float(m_MeanTotal)*1.8f),{-1,35});
     if (ImGui::BeginTable("Phases",3,ImGuiTableFlags_SizingStretchSame)) {
         const char* labels[]={"Skinning","AS update","SSAO","AO blur","Shadow","Main"};
         double values[]={timing.skinningMs,timing.accelerationUpdateMs,timing.ssaoMs,timing.blurMs,timing.shadowPassMs,timing.mainPassMs};
-        if(state.scene==1) {
+        if(state.scene==1 || state.scene==3) {
             labels[0]="Reflection trace"; values[0]=timing.reflectionTraceMs;
             labels[1]="Spatial filter"; values[1]=timing.reflectionFilterMs;
             labels[2]="Temporal / history"; values[2]=timing.reflectionTemporalMs;
@@ -376,10 +384,10 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             labels[0]="Hi-Z setup"; values[0]=timing.hiZPassMs;
             labels[1]="Cull / query"; values[1]=timing.cullingPassMs;
         }
-        for(int i=0;i<6;++i) { ImGui::TableNextColumn(); ImGui::Text("%s  %.3f ms",labels[i],values[i]); }
+        for(int i=0;i<6;++i) { ImGui::TableNextColumn(); if(valid)ImGui::Text("%s  %.3f ms",labels[i],values[i]);else ImGui::Text("%s  --",labels[i]); }
         ImGui::EndTable();
     }
-    if(state.scene==1) ImGui::TextColored(muted,"Latest completed intervals; allow settings to settle. Total includes other passes. UI excluded.");
+    if(state.scene==1 || state.scene==3) ImGui::TextColored(muted,"Latest completed intervals; allow settings to settle. Total includes other passes. UI excluded.");
     else ImGui::TextColored(muted,"Drag scene to orbit / wheel to zoom. GPU intervals exclude UI and presentation.");
     ImGui::End();
     if (state.help) {
