@@ -66,6 +66,7 @@ class ShadowFramebuffer;
 class ShadowPipeline;
 class SkyboxPipeline;
 
+class FinalTaa;
 class VulkanContext
 {
 public:
@@ -120,6 +121,8 @@ public:
     void SetReflectionHistorySupport(int policy);
     void SetReflectionFixedPhase(bool enabled);
     void ConfigureReflectionSampling(int samples,const std::string& dumpPath="",bool furnace=false);
+    void ConfigureTaa(bool enabled,bool jitter,const std::string& dump="");
+    void SetTaaEnabled(bool enabled);
     void ConfigureAo(float radius,float bias,int samples,bool planeAware=true);
     VkExtent2D Extent() const;
     bool NeedsRebuild() const;
@@ -192,6 +195,7 @@ private:
     std::unique_ptr<LogicalDevice> m_LogicalDevice;
     std::unique_ptr<RayQueryReflections> m_Reflections;
     std::unique_ptr<RoughReflectionFilter> m_RoughFilter;
+    std::unique_ptr<FinalTaa> m_Taa;
     int m_RoughTimedPolicy=0,m_RoughTimedSamples=0;
     uint32_t m_RoughTimingTag=0;
     std::unique_ptr<Swapchain> m_Swapchain;

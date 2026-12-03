@@ -35,6 +35,7 @@ add_executable(VulkanRenderingLab
     src/Core/GpuSkinning.cpp
     src/Core/AnimationPanel.cpp
     src/Core/RoughReflectionFilter.cpp
+    src/Core/FinalTaa.cpp
     src/Core/RayQueryReflections.cpp
     src/Core/InstancedScene.cpp
     src/Core/GpuCulling.cpp
@@ -195,6 +196,12 @@ if(MSVC)
     target_compile_options(VulkanRenderingLab PRIVATE /utf-8)
 endif()
 include(CTest)
+if(BUILD_TESTING)
+    add_executable(FinalTaaMathTests tests/FinalTaaMathTests.cpp)
+    target_include_directories(FinalTaaMathTests PRIVATE src)
+    target_link_libraries(FinalTaaMathTests PRIVATE glm::glm)
+    add_test(NAME FinalTaaMathTests COMMAND FinalTaaMathTests)
+endif()
 if(BUILD_TESTING)
     add_executable(GLTFLoaderTests tests/GLTFLoaderTests.cpp src/Core/GLTFLoader.cpp src/Core/Cgltf.cpp src/Core/TextureData.cpp)
     target_include_directories(GLTFLoaderTests PRIVATE src/Core third_party/cgltf ${STB_INCLUDE_DIRS})

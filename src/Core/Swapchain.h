@@ -24,6 +24,7 @@ public:
 
     VkImage GetImage(uint32_t index) const { return m_Images.at(index); }
     bool SupportsCapture() const { return m_SupportsCapture; }
+    bool SupportsTransferDestination() const {return m_SupportsTransferDestination;}
     VkFormat GetImageFormat() const { return m_ImageFormat; }
     VkExtent2D GetExtent() const { return m_Extent; }
     VkSwapchainKHR GetHandle() const { return m_Swapchain; }
@@ -42,6 +43,7 @@ private:
     std::vector<VkImageView> m_ImageViews;
 
     bool m_SupportsCapture = false;
+    bool m_SupportsTransferDestination=false;
     VkFormat m_ImageFormat{};
     VkExtent2D m_Extent{};
 

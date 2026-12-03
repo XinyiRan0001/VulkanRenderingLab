@@ -8,8 +8,10 @@ layout(std140,binding=2) uniform MotionState {
 } motion;
 layout(location=0) out vec4 normalAndDistance;
 // XY: previousUV-currentUV; Z: previous device depth; signed W: instanceId+1.
+// TAA can add a .25 material-reactive tag to abs(W); floor preserves identity.
 // Positive W means projection is a candidate, not proof of previous visibility.
 layout(location=1) out vec4 motionVector;
+layout(push_constant) uniform TaaSurface {int reactive;} surface;
 void main() {
     vec2 velocity=vec2(0);float previousDepth=-1;bool valid=false;
     if(motion.settings.x!=0 && previousClip.w>1e-6) {
@@ -19,6 +21,7 @@ void main() {
         previousDepth=ndc.z;
         valid=all(greaterThanEqual(previousUv,vec2(0))) && all(lessThan(previousUv,vec2(1))) && ndc.z>=0 && ndc.z<=1;
     }
-    motionVector=vec4(velocity,previousDepth,(valid?1:-1)*float(instanceId+1));
+    // TAA-only quarter tag protects reflected content without changing identity.
+    motionVector=vec4(velocity,previousDepth,(valid?1:-1)*(float(instanceId+1)+(surface.reactive!=0?.25:0.)));
     normalAndDistance=vec4(normalize(viewNormal)*(gl_FrontFacing?1:-1),-viewPosition.z);
 }

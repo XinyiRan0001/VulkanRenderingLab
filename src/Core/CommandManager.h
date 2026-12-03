@@ -27,6 +27,7 @@
 #include "AnimationPanel.h"
 #include "RayQueryReflections.h"
 #include "RoughReflectionFilter.h"
+#include "FinalTaa.h"
 #include "HiZInspector.h"
 #include "FrustumDebug.h"
 
@@ -112,12 +113,14 @@ public:
     void SetSkyboxEnabled(bool enabled);
     void SetDrawOrder(const std::vector<uint32_t>& order);
     void Refresh(){RecordCommandBuffers();}
+    void SetFinalTaa(FinalTaa* taa){m_Taa=taa;RecordCommandBuffers();}
     void SetPrepassEnabled(bool enabled, bool rawAo=false, int debugMode=0);
     void SetInspectorEnabled(bool enabled);
     void SetBenchmarkMode(int mode); // 0 direct, 1 frustum, 2 frustum + full Hi-Z
 
 
 private:
+    FinalTaa* m_Taa=nullptr;
     const LogicalDevice& m_LogicalDevice;
     const PhysicalDevice& m_PhysicalDevice;
     const Framebuffer& m_Framebuffer;

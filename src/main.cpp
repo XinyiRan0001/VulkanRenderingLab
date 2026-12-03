@@ -113,6 +113,7 @@ int main(int argc, char **argv)
         bool workbenchLoopTest=false;
         bool workbenchCharacter=false,workbenchCharacterTest=false;
         bool workbenchLab=false,workbenchLabTest=false;
+        bool taa=false,taaJitter=true,taaCycle=false;int taaResetFrame=-1;std::string taaDump;
         bool workbenchSmoke = false, workbenchVisibilityTest = false, workbenchRoughTest = false;
         bool renderdocCapture = false;
         bool aoCycleTest = false;
@@ -193,6 +194,11 @@ int main(int argc, char **argv)
                 if(value!="auto" && value!="on" && value!="off")throw std::runtime_error("History support must be auto|on|off");
                 reflectionHistorySupport=value=="auto"?-1:value=="on"?1:0;continue;
             }
+            if(option=="--taa" && i+1<argc){const std::string value=argv[++i];if(value!="on" && value!="off")throw std::runtime_error("TAA must be on|off");taa=value=="on";continue;}
+            if(option=="--taa-jitter" && i+1<argc){const std::string value=argv[++i];if(value!="on" && value!="off")throw std::runtime_error("TAA jitter must be on|off");taaJitter=value=="on";continue;}
+            if(option=="--taa-dump" && i+1<argc){taaDump=argv[++i];continue;}
+            if(option=="--taa-cycle-test"){taaCycle=true;continue;}
+            if(option=="--taa-reset-frame" && i+1<argc){taaResetFrame=std::stoi(argv[++i]);continue;}
             if(option=="--walk-loop-start" && i+1<argc){walkLoopStart=std::stof(argv[++i]);walkLoopStartProvided=true;continue;}
             if(option=="--walk-loop-end" && i+1<argc){walkLoopEnd=std::stof(argv[++i]);walkLoopEndProvided=true;continue;}
             if(option=="--walk-loop-preview"){walkLoopPreview=true;continue;}
@@ -766,8 +772,13 @@ int main(int argc, char **argv)
             throw std::runtime_error("--animation-controls-test requires --animated-scene and --frames >=13");
         if (!animatedPath.empty() && !rayScene && !yawSpecified)
             yaw = legIkSide.empty()?90.f:legIkSide=="right"?45.f:135.f;
+        if(taa && (reflectionMotionScene || !rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() || workbenchSmoke || workbenchRoughTest || workbenchVisibilityTest || workbenchLabTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest))throw std::runtime_error("Basic TAA cannot combine rigid experiments, benchmark captures or workbench smoke modes");
+        if(!taaDump.empty() && (!frameLimit || !taa))throw std::runtime_error("TAA dumps require bounded frames and --taa on");
+        if(taaCycle && (!taa || frameLimit<12))throw std::runtime_error("TAA cycle requires --taa on and at least 12 frames");
+        if(taaResetFrame>=0 && (!taa || !frameLimit || taaResetFrame>=frameLimit))throw std::runtime_error("TAA reset frame must be within a bounded TAA run");
         Window window(width, height, workbench?"Vulkan Rendering Lab | Renderer Workbench":"Vulkan Rendering Lab");
         if(workbench)glfwSetWindowSizeLimits(window.GetHandle(),1000,640,GLFW_DONT_CARE,GLFW_DONT_CARE);
+        unsigned taaGeneration=0;
         auto createContext = [&]() {
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
@@ -798,6 +809,7 @@ int main(int argc, char **argv)
             result->ConfigureHiZInspector(hiZInspector, inspectInstance, inspectMip, inspectGroup);
             if (cullingObserver)
                 result->StartCullingObserver();
+            result->ConfigureTaa(taa,taaJitter,taaDump.empty()?"":taaDump+".generation"+std::to_string(taaGeneration++));
             if(workbench) result->EnableWorkbench(workbenchState);
             if(workbench && workbenchState->scene==4){
                 if(walkLoopStart!=-1)result->SetWalkLoopRange(walkLoopStart,walkLoopEnd);
@@ -873,6 +885,8 @@ int main(int argc, char **argv)
             lastFrameTime = currentFrameTime;
 
             window.PollEvents();
+            if(taaResetFrame==frames)context->ResetMotionHistory();
+            if(taaCycle && (frames==4 || frames==8))context->SetTaaEnabled(frames==8);
 
             if(workbench) {
                 if(workbenchLabTest) QueueReflectionLabSmokeRequest(*workbenchState,frames);

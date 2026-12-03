@@ -1247,6 +1247,7 @@ m_GraphicsPipeline =
         m_GpuCulling = std::make_unique<GpuCulling>(*m_PhysicalDevice,*m_LogicalDevice,*m_InstanceBuffer,combinedMesh,m_VerifyCulling,m_HiZ.get(),
             VkDescriptorImageInfo{m_BRDFLUT->GetSampler(),m_BRDFLUT->GetImageView(),VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
     m_ScenePrepass=std::make_unique<ScenePrepass>(*m_PhysicalDevice,*m_LogicalDevice,m_RenderPass->GetHandle(),m_Swapchain->GetExtent(),*m_UniformBuffer,*m_InstanceBuffer,combinedMesh.subMeshes,verifyPrepass,halfAo,m_Skinning?m_VertexBuffer.get():nullptr,m_Skinning?m_Skinning->PreviousOffset():0,m_Skinning.get());
+    m_ScenePrepass->SetReactiveMaterials(combinedMesh.materials);
     if(roughRayScene){
         m_RoughFilter=std::make_unique<RoughReflectionFilter>(*m_PhysicalDevice,*m_LogicalDevice,m_Swapchain->GetExtent(),
             m_DescriptorSetLayout->GetHandle(),m_Reflections->Layout(),m_ScenePrepass->NormalView(),
@@ -3126,6 +3127,7 @@ VulkanContext::~VulkanContext()
     m_Workbench.reset();
     m_Renderer.reset();
     m_CommandManager.reset();
+    m_Taa.reset();
     m_LegIkOverlay.reset();
     m_AnimationPanel.reset();
     m_RoughFilter.reset();
@@ -3608,6 +3610,7 @@ void VulkanContext::UpdateUniformBuffer()
 {
     m_Renderer->WaitForFrame();
     if(m_RoughFilter)m_RoughFilter->ReadCompleted();
+    if(m_Taa)m_Taa->ReadCompleted();
     if(m_Skinning)m_Skinning->ReadCompleted();
     if(m_Reflections){m_Reflections->ReadCompleted(m_Skinning?&m_Skinning->CompletedVertices():m_ReflectionSubmittedVertices.empty()?nullptr:&m_ReflectionSubmittedVertices);m_Reflections->Update();}
     if(m_Skinning){
@@ -3897,6 +3900,11 @@ void VulkanContext::UpdateUniformBuffer()
         m_FrozenCamera = ubo;
         m_FrozenCameraValid = true;
     }
+    if(m_Taa){
+        const bool active=!m_ReflectionMovingVertices && m_MaterialView==0 && m_LightingView==0 && (m_ScenePrepass->Mode()==0 || m_ScenePrepass->Mode()==7) && (!m_RoughFilter || m_RoughFilter->Display()==0);
+        if(active){const auto jitter=m_Taa->Jitter();glm::mat4 offset(1);offset[3][0]=2*jitter.x/float(Extent().width);offset[3][1]=2*jitter.y/float(Extent().height);ubo.proj=offset*ubo.proj;}
+        m_Taa->Update(ubo,active);
+    }
     const auto& cullingCamera = m_CullingFrozen ? m_FrozenCamera : ubo;
     if(m_ScenePrepass) m_ScenePrepass->Update(ubo,!m_CullingFrozen);
     if(m_RoughFilter && m_Workbench){
@@ -4023,6 +4031,7 @@ void VulkanContext::DrawFrame()
         m_ReflectionSubmittedVertices.resize(m_ReflectionCurrentVertices.size()*sizeof(Vertex)/sizeof(float));
         std::memcpy(m_ReflectionSubmittedVertices.data(),m_ReflectionCurrentVertices.data(),m_ReflectionCurrentVertices.size()*sizeof(Vertex));
     }
+    if(m_Taa)m_Taa->MarkSubmitted();
     if(m_RoughFilter)m_RoughFilter->MarkSubmitted();
     if(m_Skinning)m_Skinning->MarkSubmitted();
     if(m_Reflections)m_Reflections->MarkSubmitted();
@@ -4060,6 +4069,7 @@ void VulkanContext::SetCulling(bool enabled, bool verify) { m_CullingEnabled=ena
 void VulkanContext::FinishDiagnostics() {
     m_Renderer->WaitForFrame();
     if(m_RoughFilter)m_RoughFilter->ReadCompleted();
+    if(m_Taa)m_Taa->ReadCompleted();
     if(m_Skinning)m_Skinning->ReadCompleted();
     if(m_Reflections)m_Reflections->ReadCompleted(m_Skinning?&m_Skinning->CompletedVertices():m_ReflectionSubmittedVertices.empty()?nullptr:&m_ReflectionSubmittedVertices);
     if(m_ScenePrepass) m_ScenePrepass->ReadCompleted();
@@ -4166,6 +4176,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const auto controllerState=m_CharacterControl?m_CharacterControl->Snapshot():CharacterLocomotion::State{};
     const auto controlInput=m_ControlTestInput;const bool controlOverride=m_ControlTestOverride,controlDebug=m_ControlDebug;
     const auto animation=m_AnimationControls;
+    const bool taaEnabled=m_Taa && m_Taa->Enabled();
     const int rayDisplay=m_RoughFilter?m_RoughFilter->Display():0;
     const int raySupport=m_RoughFilter?m_RoughFilter->HistorySupport():-1;
     const bool rayAdaptiveTemporal=!m_RoughFilter || m_RoughFilter->AdaptiveTemporal();
@@ -4181,9 +4192,10 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const bool rayFiltered=!m_Reflections || m_Reflections->Filtered();
     const bool rayStylized=m_Reflections && m_Reflections->Stylized();
     const bool rayEnabled=m_Reflections && m_Reflections->Enabled();const int rayDebug=m_Reflections?m_Reflections->Debug():0;
-    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,rayHistoryBilinear,raySupport,rayFixedPhase,rayAdaptive,rayAdaptiveTemporal,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls](VulkanContext& context) {
+    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,rayHistoryBilinear,raySupport,rayFixedPhase,rayAdaptive,rayAdaptiveTemporal,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls,taaEnabled](VulkanContext& context) {
         std::apply([&](const auto&... member) { ((context.*(member.first)=member.second),...); },fields);
         context.m_CommandManager->SetSkyboxEnabled(context.m_EnableSkybox);
+        if(context.m_Taa)context.SetTaaEnabled(taaEnabled);
         context.ConfigureAo(ao.x,ao.y,int(ao.z),planeAware);
         context.ConfigurePrepass(mode,range);
         context.SetTemporalAo(temporal);
@@ -4223,6 +4235,7 @@ void VulkanContext::SetTemporalAo(bool enabled){
     m_CommandManager->Refresh();
 }
 void VulkanContext::ResetMotionHistory(){
+    if(m_Taa)m_Taa->Reset();
     if(m_ScenePrepass)m_ScenePrepass->ResetMotionHistory();
     if(m_RoughFilter)m_RoughFilter->ResetHistory();
 }
@@ -4635,3 +4648,14 @@ void VulkanContext::SetReflectionFixedPhase(bool enabled){
     if(enabled && !m_ReflectionMovingVertices)throw std::runtime_error("Fixed reflection phase requires the rigid experiment");
     if(m_RoughFilter)m_RoughFilter->SetFixedPhase(enabled);
 }
+
+void VulkanContext::ConfigureTaa(bool enabled,bool jitter,const std::string& dump){
+    if(!enabled && dump.empty())return;
+    m_Renderer->WaitForFrame();
+    if(!m_Taa){
+        m_Taa=std::make_unique<FinalTaa>(*m_PhysicalDevice,*m_LogicalDevice,*m_Swapchain,m_ScenePrepass->MotionImage(),m_ScenePrepass->MotionView(),m_ScenePrepass->DepthView(),m_ScenePrepass->NormalView(),m_ScenePrepass->Sampler(),bool(m_Reflections),dump);
+        m_ScenePrepass->SetMotionRequired(true);m_CommandManager->SetFinalTaa(m_Taa.get());
+    }
+    m_Taa->SetJitter(jitter);m_Taa->SetEnabled(enabled);
+}
+void VulkanContext::SetTaaEnabled(bool enabled){if(!m_Taa)throw std::runtime_error("TAA was not configured at startup");m_Taa->SetEnabled(enabled);ResetMotionHistory();}

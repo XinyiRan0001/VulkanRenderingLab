@@ -66,8 +66,10 @@ void Swapchain::CreateSwapchain()
     createInfo.imageExtent = extent;
     createInfo.imageArrayLayers = 1;
     m_SupportsCapture = (support.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+    m_SupportsTransferDestination=(support.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT)!=0;
     createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-        (m_SupportsCapture ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0);
+        (m_SupportsCapture ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0) |
+        (m_SupportsTransferDestination?VK_IMAGE_USAGE_TRANSFER_DST_BIT:0);
 
     if (indices.graphicsFamily != indices.presentFamily)
     {

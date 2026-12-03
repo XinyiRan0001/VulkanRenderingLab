@@ -303,6 +303,8 @@ ScenePrepass::ScenePrepass(const PhysicalDevice &physical, const LogicalDevice &
             VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
             layout.setLayoutCount = 1;
             layout.pSetLayouts = &layouts[preview ? 1 : 0];
+            VkPushConstantRange reactivePush{VK_SHADER_STAGE_FRAGMENT_BIT,0,4};
+            if(!preview){layout.pushConstantRangeCount=1;layout.pPushConstantRanges=&reactivePush;}
             if (preview < 2)
                 Check(vkCreatePipelineLayout(d, &layout, nullptr, &pipelineLayout));
             std::array<VkShaderModule, 2> modules{};
@@ -497,7 +499,7 @@ void ScenePrepass::Update(const UniformBufferObject &camera, bool compareMain)
     ReadCompleted();
     m_Compare = compareMain;
     m_CurrentCamera = camera;
-    if (Enabled())
+    if (Enabled() || m_ForceMotion)
     {
         m_Instances.DownloadData(m_CurrentInstances.data(), m_Instances.GetSize());
         const auto &previous = m_HistoryValid ? m_PreviousInstances : m_CurrentInstances;
@@ -539,10 +541,13 @@ void ScenePrepass::Record(VkCommandBuffer cmd, const Buffer &vertices, const Buf
     VkDeviceSize offset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &buffer, &offset);
     vkCmdBindIndexBuffer(cmd, indices.GetHandle(), 0, VK_INDEX_TYPE_UINT32);
+    size_t drawIndex=0;
     for (const auto &sub : m_SubMeshes)
     {
+        const int reactive=m_TaaReactive && drawIndex<m_ReactiveDraws.size() && m_ReactiveDraws[drawIndex]?1:0;++drawIndex;
         if (sub.transparent)
             continue;
+        vkCmdPushConstants(cmd,m_SceneLayout,VK_SHADER_STAGE_FRAGMENT_BIT,0,4,&reactive);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           sub.doubleSided ? m_DoublePipeline : m_ScenePipeline);
         vkCmdDrawIndexed(cmd, sub.indexCount, sub.instanceCount, sub.firstIndex, 0, sub.firstInstance);
@@ -705,12 +710,12 @@ void ScenePrepass::MarkSubmitted()
     m_Temporal->MarkSubmitted(AoEnabled());
     if (AoEnabled())
         m_SamplePhase = (m_SamplePhase + 1) % 64;
-    if (!Enabled())
+    if (!Enabled() && !m_ForceMotion)
     {
         m_HistoryValid = false;
         return;
     }
-    if (m_Verify)
+    if (m_Verify && Enabled())
     {
         m_Pending = true;
         m_Last = m_Current;
@@ -807,7 +812,10 @@ void ScenePrepass::ReadCompleted()
         }
         else
         {
-            const float identity = std::abs(motion.w);
+            const float encodedIdentity=std::abs(motion.w);
+            const float identity=m_TaaReactive?std::floor(encodedIdentity):encodedIdentity;
+            const float tag=encodedIdentity-identity;
+            if(m_TaaReactive && tag!=0 && tag!=.25f)throw std::runtime_error("Invalid TAA reactive motion tag");
             if (identity < 1 || identity > float(previousFromWorld.size()) ||
                 std::floor(identity) != identity)
                 throw std::runtime_error("Motion instance identity invalid");

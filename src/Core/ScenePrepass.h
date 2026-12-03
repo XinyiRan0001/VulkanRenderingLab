@@ -18,6 +18,10 @@ class ScenePrepass
                  uint32_t previousOffset = 0, const GpuSkinning *verifier = nullptr);
     ~ScenePrepass();
     void SetMode(int mode);
+    void SetMotionRequired(bool required){m_ForceMotion=required;m_TaaReactive=required;}
+    void SetReactiveMaterials(const std::vector<MaterialData>& materials){
+        m_ReactiveDraws.clear();for(const auto& sub:m_SubMeshes)m_ReactiveDraws.push_back(sub.materialId>=0 && size_t(sub.materialId)<materials.size() && materials[size_t(sub.materialId)].rayMirror);
+    }
     bool AoEnabled() const
     {
         return m_Mode >= 5 && m_Mode <= 7;
@@ -92,6 +96,8 @@ class ScenePrepass
         return m_Temporal->View();
     }
     VkImageView NormalView() const { return m_Normal->GetView(); }
+    VkImageView MotionView() const { return m_Motion->GetView(); }
+    VkImage MotionImage() const { return m_Motion->GetHandle(); }
     VkImageView DepthView() const { return m_Depth->GetView(); }
     VkSampler Sampler() const
     {
@@ -118,6 +124,8 @@ class ScenePrepass
     }
 
   private:
+    bool m_ForceMotion=false,m_TaaReactive=false;
+    std::vector<bool> m_ReactiveDraws;
     struct alignas(16) Preview
     {
         glm::mat4 inverseProjection{1}, inverseView{1};

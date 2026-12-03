@@ -261,7 +261,7 @@ void CommandManager::RecordCommandBuffers()
                 vkCmdWriteTimestamp(m_CommandBuffers[i], VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_TimestampQueryPool, query);
         vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,m_TimestampQueryPool,21);
         vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,m_TimestampQueryPool,8);
-        if(m_Prepass && (m_PrepassEnabled || m_RoughFilter) && !m_BenchmarkMode) m_Prepass->Record(m_CommandBuffers[i],m_VertexBuffer,m_IndexBuffer);
+        if(m_Prepass && (m_PrepassEnabled || m_RoughFilter || m_Taa) && !m_BenchmarkMode) m_Prepass->Record(m_CommandBuffers[i],m_VertexBuffer,m_IndexBuffer);
         vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,m_TimestampQueryPool,9);
         if(m_RoughFilter)m_RoughFilter->Record(m_CommandBuffers[i],m_DescriptorManager.GetDescriptorSet(),m_Reflections->Set(),m_TimestampQueryPool);
         else for(uint32_t query=22;query<28;++query)vkCmdWriteTimestamp(m_CommandBuffers[i],VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,m_TimestampQueryPool,query);
@@ -658,6 +658,7 @@ void CommandManager::RecordCommandBuffers()
         );
 
         if(m_Prepass && m_PrepassEnabled && !m_BenchmarkMode) m_Prepass->RecordReadback(m_CommandBuffers[i],m_MainDepth);
+        if(m_Taa)m_Taa->Record(m_CommandBuffers[i],m_Swapchain.GetImage(uint32_t(i)));
 
         vkCmdWriteTimestamp(
             m_CommandBuffers[i],
@@ -750,7 +751,7 @@ bool CommandManager::GetGpuTimingResult(
     result.resolveMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[15]-timestamps[14])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.blurMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[13]-timestamps[12])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.ssaoMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[11]-timestamps[10])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
-    result.prepassMs = m_Prepass && (m_PrepassEnabled || m_RoughFilter) && !m_BenchmarkMode ? double(timestamps[9]-timestamps[8])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
+    result.prepassMs = m_Prepass && (m_PrepassEnabled || m_RoughFilter || m_Taa) && !m_BenchmarkMode ? double(timestamps[9]-timestamps[8])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.hiZPassMs = double(timestamps[7]-timestamps[6])*nanosecondsPerTick*nanosecondsToMilliseconds;
     result.cullingPassMs = double(timestamps[5]-timestamps[4])*nanosecondsPerTick*nanosecondsToMilliseconds;
     result.shadowPassMs =
@@ -769,7 +770,7 @@ bool CommandManager::GetGpuTimingResult(
     const bool roughActive = m_RoughFilter != nullptr;
     const std::array<bool, TimingRegions.size()> active{{
         m_Skinning != nullptr, m_Reflections && m_Reflections->UpdatesEnabled(),
-        m_Prepass && (m_PrepassEnabled || m_RoughFilter) && !m_BenchmarkMode,
+        m_Prepass && (m_PrepassEnabled || m_RoughFilter || m_Taa) && !m_BenchmarkMode,
         roughActive, roughActive, roughActive,
         aoActive, aoActive, aoActive, aoActive,
         m_HiZ && m_RunHiZ,
