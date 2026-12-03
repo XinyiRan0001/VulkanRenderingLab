@@ -24,6 +24,7 @@
 
 #include "UniformBufferObject.h"
 #include <vector>
+#include <array>
 #include <string>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
@@ -81,6 +82,20 @@ public:
     void SetAoBoxOffset(float offset);
     void SetAnimationClip(const std::string& name);
     void SetLegIkEnabled(bool enabled);
+    void ResetCharacterControl();
+    void SetAuthoredWalking(bool enabled);
+    void SetWalkReferenceSpeed(float speed);
+    void SetWalkLoopRange(float start,float end);
+    void SetWalkLoopPreview(bool enabled);
+    void SeekWalkLoop(float time);
+    void SetAuthoredFootLock(bool enabled);
+    void StartCharacterRoute(bool footLock,double startTime=0);
+    void StopCharacterRoute();
+    void SetContactGround(float offset);
+    void SetContactWindow(size_t side,float start,float end);
+    void SetContactLabels(bool enabled);
+    std::array<glm::vec3,2> CharacterFootScreen() const;
+    const CharacterLocomotion* CharacterController() const{return m_CharacterControl.get();}
     void SetSkeletonDebug(bool enabled){m_ControlDebug=enabled;}
     void SetDualQuaternionSkinning(bool enabled);
     void SetSurfaceSkinningNormals(bool enabled);
@@ -155,6 +170,7 @@ private:
     void ApplyPosture();
     std::unique_ptr<FrustumDebug> m_LegIkOverlay;
     glm::mat4 m_CharacterPlacement{1};
+    glm::mat4 m_CharacterDebugVP{1};
     bool m_LegIkEnabled=true,m_VerifyLegIk=false;
     AnimationControls m_AnimationControls;
     bool AnimationPointer(double x,double y,int action);

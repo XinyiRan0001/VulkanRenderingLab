@@ -71,6 +71,7 @@ class AnimationRig
   public:
     static AnimationRig Load(const std::string &path);
     RigPose Sample(size_t clip, float elapsedSeconds, bool loop = true) const;
+    RigPose Blend(size_t from,float fromTime,size_t to,float toTime,float weight,bool toLoop=true) const;
     RigPose BindPose() const;
     void RefreshPalettes(RigPose&) const;
     std::vector<RigNode> nodes;
@@ -81,5 +82,6 @@ class AnimationRig
     size_t renormalizedWeights = 0;
 
   private:
+    std::vector<RigNode> SampleNodes(size_t clip,float seconds,bool loop) const;
     RigPose Evaluate(const std::vector<RigNode> &) const;
 };

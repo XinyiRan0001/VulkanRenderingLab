@@ -29,6 +29,13 @@ int main() {
                 Check(step.title[0] && step.observation[0] && step.limitation[0],"incomplete demonstration step");
             Check(!preset.roughReflections || preset.rayQuery,"rough reflections require the ray scene");
         }
+        Check(std::abs(GetShowcase(4).walkLoopStart-10.f/24.f)<1e-6f && GetShowcase(4).walkLoopEnd==1.875f,"character showcase lost pose-matched cycle");
+        SelectShowcase(state,4);
+        state.legIk=false;state.skeleton=true;
+        RequestShowcaseReset(state);SelectShowcase(state,state.requestedScene);
+        Check(state.scene==4 && state.legIk && !state.skeleton,"character reset leaked debug/IK state");
+        Check(!TechniqueEnabled(state,ShowcaseTechnique::LegIk),"authored mode incorrectly advertises contact IK");
+        state.authoredWalk=false;Check(TechniqueEnabled(state,ShowcaseTechnique::LegIk),"procedural IK baseline missing");
         state.reflectionSamples=1;
         Check(!TechniqueEnabled(state,ShowcaseTechnique::SampleBudget),"one-sample baseline not recognized");
         state.reflectionSamples=8;

@@ -1,6 +1,7 @@
 #include "Workbench/Workbench.h"
 #include "Workbench/ShowcaseSmoke.h"
 #include "Core/AnimationRig.h"
+#include "Core/CharacterLocomotion.h"
 #include "Core/AoMotionScene.h"
 #include "Core/VulkanContext.h"
 #include "Core/Window.h"
@@ -103,6 +104,14 @@ int main(int argc, char **argv)
         }
         bool workbench = argc == 1;
         auto workbenchState = std::make_shared<WorkbenchState>();
+        float walkLoopStart=-1,walkLoopEnd=-1;
+        bool walkLoopPreview=false,walkLoopStartProvided=false,walkLoopEndProvided=false;
+        bool workbenchRouteTest=false,workbenchRouteGpuTest=false;
+        bool workbenchFootLockGpuTest=false;
+        bool workbenchFootLockTest=false;
+        bool workbenchContactTest=false;
+        bool workbenchLoopTest=false;
+        bool workbenchCharacter=false,workbenchCharacterTest=false;
         bool workbenchLab=false,workbenchLabTest=false;
         bool workbenchSmoke = false, workbenchVisibilityTest = false, workbenchRoughTest = false;
         bool renderdocCapture = false;
@@ -184,6 +193,17 @@ int main(int argc, char **argv)
                 if(value!="auto" && value!="on" && value!="off")throw std::runtime_error("History support must be auto|on|off");
                 reflectionHistorySupport=value=="auto"?-1:value=="on"?1:0;continue;
             }
+            if(option=="--walk-loop-start" && i+1<argc){walkLoopStart=std::stof(argv[++i]);walkLoopStartProvided=true;continue;}
+            if(option=="--walk-loop-end" && i+1<argc){walkLoopEnd=std::stof(argv[++i]);walkLoopEndProvided=true;continue;}
+            if(option=="--walk-loop-preview"){walkLoopPreview=true;continue;}
+            if(option=="--workbench-route-test"){workbench=true;workbenchCharacter=workbenchRouteTest=true;continue;}
+            if(option=="--workbench-route-gpu-test"){workbench=true;workbenchCharacter=workbenchRouteTest=workbenchRouteGpuTest=true;continue;}
+            if(option=="--workbench-foot-lock-gpu-test"){workbench=true;workbenchCharacter=workbenchFootLockTest=workbenchFootLockGpuTest=true;continue;}
+            if(option=="--workbench-foot-lock-test"){workbench=true;workbenchCharacter=workbenchFootLockTest=true;continue;}
+            if(option=="--workbench-contact-test"){workbench=true;workbenchCharacter=workbenchContactTest=true;continue;}
+            if(option=="--workbench-loop-test"){workbench=true;workbenchCharacter=workbenchLoopTest=true;continue;}
+            if(option=="--workbench-character-test"){workbench=true;workbenchCharacter=workbenchCharacterTest=characterControlTest=true;continue;}
+            if(option=="--workbench-character"){workbench=true;workbenchCharacter=true;continue;}
             if(option=="--workbench-lab"){workbench=true;workbenchLab=true;continue;}
             if(option=="--workbench-lab-test"){workbench=true;workbenchLab=workbenchLabTest=true;continue;}
             if(option=="--reflection-adaptive-score" && i+1<argc){
@@ -549,7 +569,7 @@ int main(int argc, char **argv)
             }
             else
                 throw std::runtime_error(
-                    "Usage: VulkanRenderingLab [--workbench | --no-workbench] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
+                    "Usage: VulkanRenderingLab [--workbench | --workbench-character | --no-workbench] [--walk-loop-preview] [--walk-loop-start seconds --walk-loop-end seconds] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
                     "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
                     "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-adaptive on|off] [--reflection-adaptive-score spatial|temporal] [--reflection-view result|history|rejection|split|samples|variance] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
@@ -576,9 +596,14 @@ int main(int argc, char **argv)
                     "[--camera-distance value] [--target-offset-x value] [--material-view 0..5] "
                     "[--lighting-view 0..3] [--environment-degrees angle]");
         }
+        if(walkLoopStartProvided || walkLoopEndProvided || walkLoopPreview){
+            if(!workbench || !workbenchCharacter || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest || workbenchCharacterTest || workbenchSmoke || workbenchLabTest || workbenchRoughTest || workbenchVisibilityTest)
+                throw std::runtime_error("Walk loop options require --workbench-character without automated tests");
+            if(walkLoopStartProvided!=walkLoopEndProvided || !std::isfinite(walkLoopStart) || !std::isfinite(walkLoopEnd) || (walkLoopStartProvided && (walkLoopStart<0 || walkLoopEnd<=walkLoopStart)))throw std::runtime_error("Provide both finite walk loop endpoints");
+        }
         auto selectShowcase = [&](int scene) {
             const auto& preset=SelectShowcase(*workbenchState,scene);
-            scenePath.clear(); legIkSide.clear();
+            scenePath.clear(); legIkSide=scene==4?"control":"";
             animatedPath=preset.asset; animationName=preset.animation; animationFrozen=-1;
             rayScene=preset.rayQuery; roughRayScene=preset.roughReflections;
             mixedScene=occlusionScene=preset.mixedGeometry; stressCount=preset.instances;
@@ -595,16 +620,25 @@ int main(int argc, char **argv)
             hiZInspector=false; culling=true; occlusion=true;
         };
         if (workbench) {
-            if(int(workbenchSmoke)+int(workbenchVisibilityTest)+int(workbenchRoughTest)+int(workbenchLabTest)>1) throw std::runtime_error("Workbench test modes cannot be combined");
+            if(int(workbenchSmoke)+int(workbenchVisibilityTest)+int(workbenchRoughTest)+int(workbenchLabTest)+int(workbenchCharacterTest)+int(workbenchLoopTest)+int(workbenchContactTest)+int(workbenchFootLockTest)+int(workbenchRouteTest)>1) throw std::runtime_error("Workbench test modes cannot be combined");
             if (!rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() ||
                 verifyRay || verifyPrepass || verifyCulling || !legIkSide.empty() ||
                 aoCycleTest || temporalCycle || aoResolutionCycle || rayCycle || reflectionTemporalCycle)
                 throw std::runtime_error("Workbench uses curated showcases. Use --no-workbench for automated diagnostics and benchmarks.");
-            selectShowcase(workbenchLab?3:workbenchVisibilityTest?2:workbenchRoughTest?1:0);
+            selectShowcase(workbenchCharacter?4:workbenchLab?3:workbenchVisibilityTest?2:workbenchRoughTest?1:0);
+            if(workbenchContactTest)workbenchState->contactInspector=true;
+            if(workbenchLoopTest)workbenchState->loopInspector=true;
+            if(workbenchCharacterTest || workbenchFootLockGpuTest || workbenchRouteGpuTest)verifyPrepass=true;
+            if(workbenchFootLockGpuTest || workbenchRouteGpuTest)verifyRay=true;
             bool explicitWidth=false, explicitHeight=false;
             for(int i=1;i<argc;++i) { explicitWidth|=std::string(argv[i])=="--width"; explicitHeight|=std::string(argv[i])=="--height"; }
             if(!explicitWidth) width=1600;
             if(!explicitHeight) height=900;
+            if(workbenchRouteTest && !frameLimit)frameLimit=workbenchRouteGpuTest?150:800;
+            if(workbenchFootLockTest && !frameLimit)frameLimit=workbenchFootLockGpuTest?150:480;
+            if(workbenchContactTest && !frameLimit)frameLimit=80;
+            if(workbenchLoopTest && !frameLimit)frameLimit=80;
+            if(workbenchCharacterTest && !frameLimit)frameLimit=145;
             if(workbenchSmoke && !frameLimit) frameLimit=32;
             if(workbenchVisibilityTest && !frameLimit) frameLimit=24;
             if(workbenchRoughTest && !frameLimit) frameLimit=32;
@@ -765,6 +799,11 @@ int main(int argc, char **argv)
             if (cullingObserver)
                 result->StartCullingObserver();
             if(workbench) result->EnableWorkbench(workbenchState);
+            if(workbench && workbenchState->scene==4){
+                if(walkLoopStart!=-1)result->SetWalkLoopRange(walkLoopStart,walkLoopEnd);
+                if(walkLoopPreview)result->SetWalkLoopPreview(true);
+                if(walkLoopStart!=-1 || walkLoopPreview)workbenchState->loopInspector=true;
+            }
             if(workbenchSmoke && result->Playback()) { result->SetAnimationTime(.5f); result->Playback()->playing=false; }
             return result;
         };
@@ -837,6 +876,67 @@ int main(int argc, char **argv)
 
             if(workbench) {
                 if(workbenchLabTest) QueueReflectionLabSmokeRequest(*workbenchState,frames);
+                if(workbenchRouteTest){
+                    const auto* c=context->CharacterController();
+                    if(frames==0)context->StartCharacterRoute(true,workbenchRouteGpuTest?4.25:0);
+                    if(frames==325)context->SetHalfAo(true);
+                    if(frames==330 && (!c->Current().routeMode || c->Current().routeTime<5))throw std::runtime_error("Rebuild lost turn replay clock");
+                    if(frames==790 && (c->Current().routeTime!=CharacterLocomotion::RouteDuration || c->Current().walkBlend!=0 || c->Current().locks[0].weight!=0 || c->Current().locks[1].weight!=0))throw std::runtime_error("Turn replay did not settle");
+                }
+                if(workbenchFootLockTest){
+                    const auto* c=context->CharacterController();
+                    if(frames==0)context->SetAuthoredFootLock(true);
+                    context->SetCharacterControlInput(frames<400?glm::vec3(1,0,0):glm::vec3(0));
+                    if(frames==170){const auto& d=c->FootLockDiagnostics();std::cout<<"[Authored Lock] weights="<<d.weight[0]<<","<<d.weight[1]<<" errors="<<d.error[0]<<","<<d.error[1]<<std::endl;}
+                    if(frames==180)context->SetHalfAo(true);
+                    if(frames==185 && !c->Current().authoredFootLock)throw std::runtime_error("Rebuild lost authored lock state");
+                    if(frames==290)context->SetAuthoredFootLock(false);
+                    if(frames==300)context->SetAuthoredFootLock(true);
+                    if(frames==470 && (c->Current().locks[0].weight>0 || c->Current().locks[1].weight>0 || c->Current().lockPelvisY!=0))throw std::runtime_error("Stopped authored foot locks failed to release");
+                }
+                if(workbenchContactTest){
+                    const auto* c=context->CharacterController();
+                    if(frames==0){context->SetWalkLoopPreview(true);context->SetContactGround(-.05f);context->SetContactWindow(0,.6f,.2f);context->SetContactWindow(1,.1f,.7f);context->SetContactLabels(true);}
+                    if(frames==10)context->SeekWalkLoop(c->Current().loopStart+(c->LoopEnd()-c->Current().loopStart)*.15f);
+                    if(frames==11 && (!c->DraftSupport(0) || !c->DraftSupport(1)))throw std::runtime_error("Draft double-support phase failed");
+                    if(frames==20)context->SeekWalkLoop(c->Current().loopStart+(c->LoopEnd()-c->Current().loopStart)*.4f);
+                    if(frames==21 && (c->DraftSupport(0) || !c->DraftSupport(1)))throw std::runtime_error("Draft right-support phase failed");
+                    if(frames==30)context->SeekWalkLoop(c->Current().loopStart+(c->LoopEnd()-c->Current().loopStart)*.8f);
+                    if(frames==31 && (!c->DraftSupport(0) || c->DraftSupport(1)))throw std::runtime_error("Draft left-support phase failed");
+                    if(frames==40)context->SetContactGround(-.1f);
+                    if(frames==50)context->SetHalfAo(true);
+                    if(frames==54 && (!c->Current().contactLabels || c->Current().groundOffset!=-.1f))throw std::runtime_error("Rebuild lost contact metadata");
+                    if(frames==60)context->SetWalkLoopRange(.4f,1.6f);
+                    if(frames==61 && c->Current().contactLabels)throw std::runtime_error("Loop edit retained stale labels");
+                    if(frames==65){context->SetContactGround(0);context->SetWalkLoopRange(10.f/24.f,1.875f);context->SetContactLabels(true);context->SeekWalkLoop(c->Current().loopStart+(c->LoopEnd()-c->Current().loopStart)*.4f);}
+                }
+                if(workbenchLoopTest){
+                    if(frames==0){context->SetWalkLoopRange(.4f,1.6f);context->SetWalkLoopPreview(true);context->Playback()->speed=.25;}
+                    if(frames==3)context->SeekWalkLoop(1.6f);
+                    if(frames==4)context->Playback()->playing=true;
+                    if(frames==10){context->SetWalkLoopRange(.65f,1.15f);context->SeekWalkLoop(.65f);}
+                    if(frames==12)context->SeekWalkLoop(1.15f);
+                    if(frames==14){context->Playback()->playing=true;context->Playback()->speed=2;}
+                    if(frames==50)context->ResetCharacterControl();
+                    if(frames==55)context->SetHalfAo(true);
+                    if(frames==59){const auto* c=context->CharacterController();if(!c || !c->Current().loopPreview || c->Current().loopStart!=.65f || c->LoopEnd()!=1.15f)throw std::runtime_error("Rebuild lost loop preview");}
+                    if(frames==65)context->SetWalkLoopPreview(false);
+                    if(frames==70){context->SetWalkLoopRange(0,context->CharacterController()->WalkDuration());context->SetWalkLoopPreview(true);context->Playback()->speed=.25;}
+                }
+                if(workbenchCharacterTest){
+                    if(frames==90){
+                        const auto* controller=context->CharacterController();
+                        if(!controller || !controller->Current().authored || controller->Current().walkTime<=0 || controller->Current().walkBlend<.5f)
+                            throw std::runtime_error("Authored workbench movement did not advance");
+                    }
+                    if(frames==131 && (!context->CharacterController() || !context->CharacterController()->Current().authored))
+                        throw std::runtime_error("Scene return lost authored locomotion mode");
+                    if(frames==100)ApplyShowcaseTechnique(*context,*workbenchState,ShowcaseTechnique::LegIk,false);
+                    if(frames==105)ApplyShowcaseTechnique(*context,*workbenchState,ShowcaseTechnique::LegIk,true);
+                    if(frames==110)RequestShowcaseReset(*workbenchState);
+                    if(frames==120)RequestShowcase(*workbenchState,0);
+                    if(frames==130)RequestShowcase(*workbenchState,4);
+                }
                 if(workbenchSmoke) QueueShowcaseSmokeRequest(*workbenchState,frames);
                 if(workbenchRoughTest && frames==28) RequestShowcaseReset(*workbenchState);
                 if(workbenchVisibilityTest && frames==18) RequestShowcaseReset(*workbenchState);
@@ -1025,6 +1125,16 @@ int main(int argc, char **argv)
                 break;
         }
         context->FinishDiagnostics();
+        if(workbenchRouteTest){
+            if(frames<frameLimit)throw std::runtime_error("Route test closed before completion");
+            const auto& state=context->CharacterController()->Current();
+            if(workbenchRouteGpuTest && frameLimit>=150 && (state.turnReleases==0 || state.routeTime<6.7))throw std::runtime_error("GPU replay did not exercise turning release");
+            std::cout<<"[Route Complete] frames="<<frames<<" time="<<state.routeTime<<" turn_release="<<state.turnReleases<<" stop_release="<<state.stopReleases<<" gpu_reference="<<workbenchRouteGpuTest<<std::endl;
+        }
+        if(workbenchFootLockTest){
+            if(frames<frameLimit)throw std::runtime_error("Authored foot lock test closed before completion");
+            std::cout<<"[Authored Lock Complete] frames="<<frames<<" gpu_reference="<<workbenchFootLockGpuTest<<std::endl;
+        }
     }
     catch (const std::exception &e)
     {

@@ -56,6 +56,7 @@ private:
     void TransformSubtree(RigPose&,int node,const glm::mat4&) const;
     void SolveContact(RigPose&,glm::vec3 contact,float bend,bool stance,bool enabled,
                       const glm::mat4& bodyHeading=glm::mat4(1),const glm::mat4& footHeading=glm::mat4(1),const glm::vec3* basePivot=nullptr);
+    void SolveAuthored(RigPose&,glm::vec3 ankleTarget,const glm::mat4& footBasis);
     void AnimateUpperBody(RigPose&,const glm::mat4& heading,float swing,float activity,
                           float lean=.055f,float arm=.30f,float elbow=.12f) const;
     RigPose SampleGait(float seconds,bool enabled);

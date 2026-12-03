@@ -32,6 +32,14 @@ const std::array<ShowcasePreset,ShowcaseCount> Presets{{
          {"Reflected-hit history","Compare translation-aware history with receiver-only history during motion or a visibility step.","One translated object and a flat receiver; the ideal hit approximates a rough reflection lobe.",ShowcaseTechnique::HitHistory},
          {"Temporal reconstruction","Compare temporal history enabled and disabled, then inspect rejection and variance views.","History clipping and spatial filtering trade noise against detail. Live timings are not a controlled benchmark.",ShowcaseTechnique::TemporalHistory}
      }}}
+    ,{"Character locomotion",
+     "Control authored walking or compare the procedural gait. Both feed GPU skinning and dynamic mirrors.",
+     "assets/models/character/final.glb","Idle",true,false,false,0,20,14,{{
+         {"Procedural IK reference","Use arrow keys to move. This guided toggle selects the procedural gait reference.","Authored foot locking is a separate draft option in Character control. Timing is experimental; there is no collision or terrain support.",ShowcaseTechnique::LegIk},
+         {"Dynamic reflected geometry","Move and turn, then inspect the same deformation in the mirrors.","Flat-ground kinematics only; no obstacle collision or terrain queries.",ShowcaseTechnique::Reflections},
+         {"Contact shading","Inspect the feet and shadows while moving and stopping.","The skirt uses skinning only, without cloth collision.",ShowcaseTechnique::AmbientOcclusion}
+     }},10.f/24.f,1.875f}
+
 }};
 }
 const ShowcasePreset& GetShowcase(int id) {
@@ -48,6 +56,7 @@ void RequestShowcase(WorkbenchState& state,int id) { GetShowcase(id); state.requ
 void RequestShowcaseReset(WorkbenchState& state) { RequestShowcase(state,state.scene); }
 bool TechniqueEnabled(const WorkbenchState& s,ShowcaseTechnique technique) {
     switch(technique) {
+        case ShowcaseTechnique::LegIk: return !s.authoredWalk && s.legIk;
         case ShowcaseTechnique::MirrorStyles: return s.styles;
         case ShowcaseTechnique::Reflections: return s.reflections;
         case ShowcaseTechnique::AmbientOcclusion: return s.ao;

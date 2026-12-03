@@ -355,7 +355,7 @@ RigPose AnimationRig::BindPose() const
 {
     return Evaluate(nodes);
 }
-RigPose AnimationRig::Sample(size_t clipIndex, float seconds, bool loop) const
+std::vector<RigNode> AnimationRig::SampleNodes(size_t clipIndex, float seconds, bool loop) const
 {
     Require(std::isfinite(seconds) && seconds >= 0, "elapsed time must be finite and nonnegative");
     const auto &clip = clips.at(clipIndex);
@@ -396,5 +396,21 @@ RigPose AnimationRig::Sample(size_t clipIndex, float seconds, bool loop) const
                 n.scale = value;
         }
     }
-    return Evaluate(pose);
+    return pose;
+}
+
+RigPose AnimationRig::Sample(size_t clip,float seconds,bool loop) const {
+    return Evaluate(SampleNodes(clip,seconds,loop));
+}
+RigPose AnimationRig::Blend(size_t from,float fromTime,size_t to,float toTime,float weight,bool toLoop) const {
+    Require(std::isfinite(weight) && weight>=0 && weight<=1,"invalid animation blend weight");
+    auto a=SampleNodes(from,fromTime,true);const auto b=SampleNodes(to,toTime,toLoop);
+    for(size_t i=0;i<a.size();++i){
+        a[i].translation=glm::mix(a[i].translation,b[i].translation,weight);
+        a[i].scale=glm::mix(a[i].scale,b[i].scale,weight);
+        auto q=b[i].rotation;if(glm::dot(a[i].rotation,q)<0)q=-q;
+        a[i].rotation=glm::normalize(glm::slerp(a[i].rotation,q,weight));
+        for(size_t j=0;j<a[i].morphWeights.size();++j)a[i].morphWeights[j]=glm::mix(a[i].morphWeights[j],b[i].morphWeights[j],weight);
+    }
+    return Evaluate(a);
 }

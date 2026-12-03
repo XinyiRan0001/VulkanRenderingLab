@@ -19,6 +19,9 @@ void ApplyShowcaseTechnique(VulkanContext& context,WorkbenchState& s,ShowcaseTec
     if(s.scene==1 && (technique==ShowcaseTechnique::Denoising || technique==ShowcaseTechnique::SampleBudget))
         SetRoughComparisonPose(context,s,true);
     switch(technique) {
+        case ShowcaseTechnique::LegIk:
+            s.authoredWalk=false;context.SetAuthoredWalking(false);
+            s.legIk=enabled;context.SetLegIkEnabled(enabled);break;
         case ShowcaseTechnique::MirrorStyles:
             s.styles=enabled; context.SetMirrorStyles(enabled); break;
         case ShowcaseTechnique::Reflections:

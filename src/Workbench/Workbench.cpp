@@ -1,5 +1,6 @@
 #include "Workbench.h"
 #include "../Core/VulkanContext.h"
+#include "../Core/CharacterLocomotion.h"
 #include "../Core/PhysicalDevice.h"
 #include "../Core/LogicalDevice.h"
 #include "../Core/Swapchain.h"
@@ -186,15 +187,15 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
 
     Panel("Inspector", {w-right,top}, {right,h-top});
     Label("RENDER SETTINGS"); ImGui::TextWrapped("%s",SceneName(state.scene)); ImGui::Separator();
-    if (ImGui::CollapsingHeader("Lighting & shadows", (state.scene==2 || state.scene==3)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Lighting & shadows", (state.scene==2 || state.scene==3 || state.scene==4)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##shadows", &state.shadow, "No shadows\0Hard shadows\0PCF shadows\0PCSS shadows\0"))
             context.SetWorkbenchShadow(state.shadow);
     }
-    if (state.scene!=2 && ImGui::CollapsingHeader("Ray-query reflections",ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (state.scene!=2 && ImGui::CollapsingHeader("Ray-query reflections",state.scene==4?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         if (state.scene!=3 && ImGui::Checkbox("Reflections",&state.reflections)) context.SetRayReflections(state.reflections);
         if(state.scene==3)DrawReflectionLab(context,state);
-        else if (state.scene==0) {
+        else if (state.scene==0 || state.scene==4) {
             if (ImGui::Checkbox("Mirror-specific styles",&state.styles)) context.SetMirrorStyles(state.styles);
             ImGui::TextWrapped("Turn styles off to compare with PBR mirror shading.");
         } else {
@@ -299,7 +300,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             ImGui::TextWrapped("Cyan: projected bound. Colored region: cells used by the Hi-Z query. Purple: depth padding.");
         }
     }
-    if (ImGui::CollapsingHeader("Ambient occlusion",(state.scene==2 || state.scene==3)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Ambient occlusion",(state.scene==2 || state.scene==3 || state.scene==4)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::Checkbox("SSAO composition",&state.ao)) { state.view=0; context.ConfigurePrepass(state.ao?7:0,10.f); }
         if (ImGui::Checkbox("Temporal accumulation",&state.temporalAo)) context.SetTemporalAo(state.temporalAo);
         if (ImGui::Checkbox("Half resolution",&state.halfAo)) context.SetHalfAo(state.halfAo);
@@ -315,7 +316,160 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         }
         ImGui::TextWrapped("Diagnostic views replace final shading.");
     }
-    if (auto* playback=context.Playback()) {
+    if(state.scene==4){
+        if(ImGui::CollapsingHeader("Character control",ImGuiTreeNodeFlags_DefaultOpen)){
+            ImGui::TextWrapped("Arrow keys: move and turn. Space: pause. Flat ground only.");
+            if(ImGui::Checkbox("Authored walking",&state.authoredWalk))context.SetAuthoredWalking(state.authoredWalk);
+            ImGui::TextWrapped("Changing mode resets the character.");
+            if(state.authoredWalk){
+                ImGui::TextWrapped("Idle / walking blend. Optional contact IK uses draft timing.");
+                if(const auto* control=context.CharacterController()){
+                    const auto& current=control->Current();
+                    if(ImGui::Button("Replay / IK on"))context.StartCharacterRoute(true);
+                    ImGui::SameLine();if(ImGui::Button("Replay / IK off"))context.StartCharacterRoute(false);
+                    if(current.routeMode){
+                        ImGui::Text("Route %.2f / %.1f s",current.routeTime,CharacterLocomotion::RouteDuration);
+                        ImGui::TextUnformatted(CharacterLocomotion::RouteStage(current.routeTime));
+                        ImGui::TextWrapped("Replay controls input. Return to manual for arrow keys.");
+                        if(ImGui::Button("Return to manual"))context.StopCharacterRoute();
+                    }
+                    bool locking=current.authoredFootLock;
+                    if(ImGui::Checkbox("Authored foot lock (draft)",&locking))context.SetAuthoredFootLock(locking);
+                    if(current.authoredFootLock){
+                        const auto& d=control->FootLockDiagnostics();
+                        ImGui::TextWrapped(current.loopPreview?"Preview bypasses locking. Exit preview and move.":"Experimental flat-ground lock using draft timing.");
+                        ImGui::Text("IK weight L %.2f R %.2f",d.weight[0],d.weight[1]);
+                        ImGui::Text("Error L %.4f -> %.4f",d.sourceError[0],d.error[0]);
+                        ImGui::Text("Error R %.4f -> %.4f",d.sourceError[1],d.error[1]);
+                        ImGui::Text("Reach L %.2f R %.2f",d.reach[0],d.reach[1]);
+                        ImGui::Text("Release L %s / R %s",CharacterLocomotion::ReleaseName(current.locks[0].reason),CharacterLocomotion::ReleaseName(current.locks[1].reason));
+                        ImGui::Text("Turn %u | stop %u | reach %u",current.turnReleases,current.stopReleases,current.reachReleases);
+                        ImGui::Text("Pelvis %.3f | clamp %s/%s",d.pelvis,d.clamped[0]?"L":"-",d.clamped[1]?"R":"-");
+                        if(auto* p=context.Playback();p && !p->playing)ImGui::TextWrapped("Resume playback to acquire fresh anchors after enabling.");
+                    }
+                    const bool contactOpen=ImGui::TreeNodeEx("Contact calibration",state.contactInspector?ImGuiTreeNodeFlags_DefaultOpen:0);
+                    if(contactOpen){
+                        ImGui::TextWrapped(current.authoredFootLock?"Draft timing drives experimental foot locking.":"Draft timing only; no IK or foot locking.");
+                        bool labels=current.contactLabels;
+                        if(ImGui::Checkbox("Show draft labels",&labels))context.SetContactLabels(labels);
+                        ImGui::TextWrapped("Phase 0-1; in > out wraps. End is exclusive.");
+                        for(size_t side=0;side<2;++side){
+                            auto window=current.supportWindows[side];ImGui::SetNextItemWidth(150.f);
+                            if(ImGui::DragFloat2(side==0?"L in/out":"R in/out",&window.x,.005f,0,1,"%.3f")){
+                                const float a=window.x==1?0:window.x,b=window.y==1?0:window.y;
+                                if(a!=b)context.SetContactWindow(side,window.x,window.y);
+                            }
+                        }
+                        float offset=current.groundOffset;ImGui::SetNextItemWidth(130.f);
+                        if(ImGui::SliderFloat("Ground delta",&offset,-.2f,.2f,"%.3f"))context.SetContactGround(offset);
+                        if(ImGui::Button("Idle reference"))context.SetContactGround(0);
+                        ImGui::SameLine();
+                        const auto& samples=control->WalkTrajectory();float low=control->WalkGround();
+                        for(const auto& sample:samples)for(float y:sample.shoeMinY)low=std::min(low,y);
+                        if(ImGui::Button("Sampled minimum"))context.SetContactGround(low-control->WalkGround());
+                        Panel("Contact calibration",{left+12,top+46},{std::max(120.f,std::min(370.f,w-left-right-24)),380});
+                        ImGui::TextUnformatted("DRAFT CONTACT CALIBRATION");
+                        ImGui::Text("Reference Y %.3f | phase %.3f",control->ContactGround(),control->WalkPhase());
+                        auto* draw=ImGui::GetWindowDrawList();
+                        const ImU32 support=IM_COL32(70,215,125,255),swing=IM_COL32(255,165,65,255),unknown=IM_COL32(115,125,135,255);
+                        for(size_t side=0;side<2;++side){
+                            ImGui::Text("%s: %s",side==0?"LEFT":"RIGHT",!control->ContactLabelsActive()?"UNLABELED":control->DraftSupport(side)?"SUPPORT (draft)":"SWING (draft)");
+                            const auto pos=ImGui::GetCursorScreenPos();const float width=ImGui::GetContentRegionAvail().x;
+                            for(int i=0;i<100;++i){const bool stance=CharacterLocomotion::InContactWindow((i+.5f)/100,current.supportWindows[side]);
+                                draw->AddRectFilled({pos.x+width*i/100,pos.y},{pos.x+width*(i+1)/100,pos.y+10},!control->ContactLabelsActive()?unknown:stance?support:swing);
+                            }
+                            const float cursor=pos.x+width*control->WalkPhase();draw->AddLine({cursor,pos.y-2},{cursor,pos.y+12},IM_COL32(255,255,255,255),2);
+                            ImGui::Dummy({width,13});
+                        }
+                        const auto height=control->AuthoredShoeHeights();
+                        ImGui::Text("Shoe / reference L %.3f R %.3f",height[0]-control->ContactGround(),height[1]-control->ContactGround());
+                        ImGui::TextUnformatted("Shoe minimum height / loop phase");
+                        const auto pos=ImGui::GetCursorScreenPos();const ImVec2 size(ImGui::GetContentRegionAvail().x,70);
+                        float minY=control->ContactGround(),maxY=minY;
+                        for(const auto& sample:samples)for(float y:sample.shoeMinY){minY=std::min(minY,y);maxY=std::max(maxY,y);}
+                        auto yAt=[&](float y){return pos.y+size.y-4-(size.y-8)*(y-minY)/std::max(.01f,maxY-minY);};
+                        draw->AddRectFilled(pos,{pos.x+size.x,pos.y+size.y},IM_COL32(30,38,47,255));
+                        draw->AddLine({pos.x,yAt(control->ContactGround())},{pos.x+size.x,yAt(control->ContactGround())},IM_COL32(220,220,220,255));
+                        const ImU32 colors[]={IM_COL32(40,210,225,255),IM_COL32(255,170,60,255)};
+                        for(size_t side=0;side<2;++side)for(size_t i=1;i<samples.size();++i)
+                            draw->AddLine({pos.x+size.x*(i-1)/(samples.size()-1),yAt(samples[i-1].shoeMinY[side])},{pos.x+size.x*i/(samples.size()-1),yAt(samples[i].shoeMinY[side])},colors[side],1.5f);
+                        ImGui::Dummy(size);
+                        ImGui::TextWrapped(current.authoredFootLock?"Green support / orange swing = draft. Ground reference drives IK targets. Markers show stored anchors. Idle/blends are unlabeled.":"Green support / orange swing = draft. Height: cyan L / orange R. Reference does not move geometry. Idle/blends are unlabeled.");
+                        ImGui::End();ImGui::TreePop();
+                    }
+                    if(ImGui::TreeNodeEx("Loop inspection",state.loopInspector?ImGuiTreeNodeFlags_DefaultOpen:0)){
+                        bool preview=current.loopPreview;
+                        if(ImGui::Checkbox("In-place preview",&preview))context.SetWalkLoopPreview(preview);
+                        float start=current.loopStart,end=control->LoopEnd();
+                        ImGui::SetNextItemWidth(130.f);
+                        if(ImGui::SliderFloat("Loop in",&start,0,end-.02f,"%.3f s"))context.SetWalkLoopRange(start,end);
+                        ImGui::SetNextItemWidth(130.f);
+                        if(ImGui::SliderFloat("Loop out",&end,start+.02f,control->WalkDuration(),"%.3f s"))context.SetWalkLoopRange(start,end);
+                        if(ImGui::Button("Full clip"))context.SetWalkLoopRange(0,control->WalkDuration());
+                        if(ImGui::Button("Show start")){context.SetWalkLoopPreview(true);context.SeekWalkLoop(current.loopStart);}
+                        ImGui::SameLine();
+                        if(ImGui::Button("Show end")){context.SetWalkLoopPreview(true);context.SeekWalkLoop(control->LoopEnd());}
+                        if(current.loopPreview){
+                            float cursor=current.loopStart+current.walkTime;ImGui::SetNextItemWidth(130.f);
+                            if(ImGui::SliderFloat("Clip time",&cursor,current.loopStart,control->LoopEnd(),"%.3f s"))context.SeekWalkLoop(cursor);
+                            if(auto* playback=context.Playback()){
+                                if(ImGui::Button(playback->playing?"Pause loop":"Play loop"))playback->playing=!playback->playing;
+                                ImGui::SameLine();if(ImGui::Button("0.25x"))playback->speed=.25;
+                            }
+                        }
+                        if(!contactOpen){
+                        Panel("Walk trajectory",{left+12,top+46},{std::max(120.f,std::min(350.f,w-left-right-24)),370});
+                        ImGui::TextUnformatted("SOLE PROXY TRAJECTORIES");
+                        const auto& tracks=control->WalkTrajectory();
+                        float lowestProxy=tracks.front().feet[0].y;
+                        for(const auto& sample:tracks)for(const auto& foot:sample.feet)lowestProxy=std::min(lowestProxy,foot.y);
+                        ImGui::Text("End gap L %.3f / R %.3f",glm::length(tracks.front().feet[0]-tracks.back().feet[0]),glm::length(tracks.front().feet[1]-tracks.back().feet[1]));
+                        ImGui::TextWrapped("Left cyan / right orange. Rig X / height.");
+                        float minX=tracks.front().feet[0].x,maxX=minX,minY=control->WalkGround(),maxY=minY;
+                        for(const auto& sample:tracks)for(const auto& foot:sample.feet){minX=std::min(minX,foot.x);maxX=std::max(maxX,foot.x);minY=std::min(minY,foot.y);maxY=std::max(maxY,foot.y);}
+                        const auto origin=ImGui::GetCursorScreenPos();const ImVec2 size(ImGui::GetContentRegionAvail().x,120);
+                        auto point=[&](glm::vec3 p){return ImVec2(origin.x+6+(size.x-12)*(p.x-minX)/std::max(.01f,maxX-minX),origin.y+size.y-6-(size.y-12)*(p.y-minY)/std::max(.01f,maxY-minY));};
+                        auto* draw=ImGui::GetWindowDrawList();draw->AddRectFilled(origin,{origin.x+size.x,origin.y+size.y},IM_COL32(15,20,28,255));
+                        const float ground=point({0,control->WalkGround(),0}).y;
+                        draw->AddLine({origin.x,ground},{origin.x+size.x,ground},IM_COL32(130,140,150,255));
+                        const ImU32 colors[]={IM_COL32(40,210,225,255),IM_COL32(255,170,60,255)};
+                        for(size_t side=0;side<2;++side){
+                            for(size_t i=1;i<tracks.size();++i)draw->AddLine(point(tracks[i-1].feet[side]),point(tracks[i].feet[side]),colors[side],1.5f);
+                            const auto a=point(tracks.front().feet[side]),b=point(tracks.back().feet[side]);
+                            draw->AddRectFilled({a.x-3,a.y-3},{a.x+3,a.y+3},colors[side]);draw->AddCircle(b,4,colors[side]);
+                            const size_t index=std::min(tracks.size()-1,size_t(current.walkTime/(control->LoopEnd()-current.loopStart)*(tracks.size()-1)));
+                            draw->AddCircleFilled(point(tracks[index].feet[side]),3,IM_COL32(255,255,255,255));
+                        }
+                        ImGui::Dummy(size);
+                        ImGui::Text("Lowest proxy / ground: %.3f",lowestProxy-control->WalkGround());
+                        ImGui::TextWrapped("Square start / ring end / white cursor. Ground: Idle. Proxy paths do not prove ground contact or a seamless cycle.");
+                        ImGui::End();
+                        }
+                        ImGui::TreePop();
+                    }
+                    float reference=current.referenceSpeed;
+                    ImGui::SetNextItemWidth(130.f);
+                    if(ImGui::SliderFloat("Ref speed",&reference,.1f,2.f,"%.2f"))context.SetWalkReferenceSpeed(reference);
+                    ImGui::Text("Speed %.2f | blend %.2f",current.speed,current.loopPreview?1.f:current.walkBlend);
+                    ImGui::Text("Clip time %.2f s",current.loopStart+current.walkTime);
+                    ImGui::TextWrapped("Source loop needs cleanup. Ref speed is approximate.");
+
+
+                }
+            } else ImGui::TextWrapped("Procedural gait from Idle, with optional contact IK.");
+            if(auto* playback=context.Playback()){
+                if(ImGui::Button(playback->playing?"Pause movement":"Resume movement"))playback->playing=!playback->playing;
+                float speed=float(playback->speed);
+                ImGui::SetNextItemWidth(130.f);
+                if(ImGui::SliderFloat("Time scale",&speed,.25f,2.f))playback->speed=speed;
+            }
+            if(ImGui::Button("Reset character"))context.ResetCharacterControl();
+            ImGui::BeginDisabled(state.authoredWalk);
+            if(ImGui::Checkbox("Leg IK",&state.legIk))context.SetLegIkEnabled(state.legIk);
+            if(ImGui::Checkbox("Skeleton & contacts",&state.skeleton))context.SetSkeletonDebug(state.skeleton);
+            ImGui::EndDisabled();
+        }
+    } else if (auto* playback=context.Playback()) {
         if (ImGui::CollapsingHeader("Animation",ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::BeginDisabled(state.roughPoseLocked);
             if (ImGui::Button(playback->playing?"Pause":"Play")) playback->playing=!playback->playing;
@@ -339,6 +493,20 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     // Only this title strip captures input; the scene below stays interactive.
     Panel("Viewport title", {left,top}, {std::max(1.f,w-left-right),34},ImGuiWindowFlags_NoScrollbar);
     ImGui::TextUnformatted(SceneName(state.scene)); ImGui::SameLine(); ImGui::TextColored(accent," / LIVE"); ImGui::End();
+    if(state.scene==4){
+        if(const auto* controller=context.CharacterController();controller && controller->ContactLabelsActive()){
+            const auto points=context.CharacterFootScreen();const auto region=Viewport(int(w),int(h));
+            auto* draw=ImGui::GetForegroundDrawList();draw->PushClipRect({region.x,region.y},{region.x+region.z,region.y+region.w},true);
+            for(size_t side=0;side<2;++side)if(points[side].z>0){
+                const bool released=controller->Current().authoredFootLock && controller->Current().locks[side].blocked;
+                const auto color=controller->DraftSupport(side) && !released?IM_COL32(70,215,125,255):IM_COL32(255,165,65,255);
+                const ImVec2 point(points[side].x,points[side].y);draw->AddCircle(point,7,color,16,2);
+                const char* label=side==0?(released?"L release*":controller->DraftSupport(side)?"L support*":"L swing*"):(released?"R release*":controller->DraftSupport(side)?"R support*":"R swing*");
+                draw->AddText({point.x+(side==0?-90.f:12.f),point.y-20},color,label);
+            }
+            draw->PopClipRect();
+        }
+    }
     if((state.scene==1 || state.scene==3) && state.reflectionDisplay==3){
         const auto region=Viewport(int(w),int(h));
         const char* names[]={"RAW","SPATIAL ONLY","TEMPORAL + SPATIAL"};

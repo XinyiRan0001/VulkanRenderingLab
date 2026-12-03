@@ -450,8 +450,12 @@ void GpuSkinning::ReadCompleted()
     float maxPosition = 0, maxNormal = 0, maxPrevious = 0;
     std::vector<glm::vec3> referencePositions;
     if (m_SurfaceNormals)
+        // The normal dispatch consumes GPU-deformed positions. Validate those
+        // independently below, then reconstruct their surface on the CPU. Using
+        // separately rounded CPU skinning positions amplifies sub-micron errors
+        // on tiny triangles and compares normals of two different surfaces.
         for (size_t i = 0; i < m_Input.size(); ++i)
-            referencePositions.push_back(Evaluate(i, m_LastData, false).first);
+            referencePositions.emplace_back(data[i*15],data[i*15+1],data[i*15+2]);
     for (size_t i = 0; i < m_Input.size(); ++i)
     {
         auto [p, n] = Evaluate(i, m_LastData, false);
@@ -551,7 +555,7 @@ float GpuSkinning::VerifyMotion(const glm::mat4 &currentVP, const glm::mat4 &pre
                     continue;
                 const float depth = x * a.current.z / a.current.w + y * b.current.z / b.current.w +
                                     z * c.current.z / c.current.w;
-                if (depth >= closest[i] - 1e-7f)
+                if (depth >= closest[i])
                     continue;
                 closest[i] = depth;
                 interior[i] = std::min(x, std::min(y, z)) > .01f;
@@ -566,7 +570,9 @@ float GpuSkinning::VerifyMotion(const glm::mat4 &currentVP, const glm::mat4 &pre
     float maximum = 0;
     for (size_t i = 0; i < samples.size(); ++i)
     {
-        if (!interior[i] || std::abs(closest[i] - samples[i].depth) > 1e-5f)
+        // Require a match within a few D32 depth ULPs. A looser tolerance
+        // can mistake nearby static geometry for a moving character surface.
+        if (!interior[i] || std::abs(closest[i] - samples[i].depth) > 2e-7f)
             continue;
         const auto expected = ProjectPreviousMotion(samples[i].uv, oldClip[i], history);
         const auto oldUv = samples[i].uv + expected.delta;

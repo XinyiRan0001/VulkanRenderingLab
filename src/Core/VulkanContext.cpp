@@ -3612,6 +3612,7 @@ void VulkanContext::UpdateUniformBuffer()
     if(m_Reflections){m_Reflections->ReadCompleted(m_Skinning?&m_Skinning->CompletedVertices():m_ReflectionSubmittedVertices.empty()?nullptr:&m_ReflectionSubmittedVertices);m_Reflections->Update();}
     if(m_Skinning){
         auto& c=m_AnimationControls;
+        if(m_CharacterControl)m_CharacterControl->SetContactSkinning(c.dual);
         if(c.modeDirty || c.discontinuity){
             m_Skinning->ReadCompleted();m_ScenePrepass->ReadCompleted();
             if(c.modeDirty){m_Skinning->SetDualQuaternion(c.dual);m_Skinning->SetSurfaceNormals(c.surface);m_CommandManager->Refresh();c.modeDirty=false;}
@@ -3621,7 +3622,7 @@ void VulkanContext::UpdateUniformBuffer()
         if(m_LegIk){
             if(m_CharacterControl)m_CharacterControl->Update(0,{},m_LegIkEnabled);
             m_Skinning->UpdatePose(m_CharacterControl?m_CharacterControl->Pose():m_LegIk->Sample(m_AnimationTime,m_LegIkEnabled));
-            if(m_CharacterControl && m_VerifyLegIk){
+            if(m_CharacterControl && m_VerifyLegIk && !m_CharacterControl->Current().authored){
                 const auto& state=m_CharacterControl->Current();
                 std::ostringstream diagnostic;
                 diagnostic<<std::setprecision(9)<<"[Character Control] position="<<state.position.x<<","<<state.position.z
@@ -3644,7 +3645,7 @@ void VulkanContext::UpdateUniformBuffer()
                 rest<<std::setprecision(9)<<"[Rest Pose Verify] width="<<d.stanceWidth<<" fore_aft="<<d.bodyForeAft<<" tilt="<<d.bodyTilt<<" knees="<<d.kneeFlex[0]<<","<<d.kneeFlex[1];
                 std::cout<<rest.str()<<std::endl;
             }
-            if(m_VerifyLegIk){
+            if(m_VerifyLegIk && (!m_CharacterControl || !m_CharacterControl->Current().authored)){
                 for(size_t i=0;i<m_LegIk->LegCount();++i){
                     const auto& leg=m_LegIk->Leg(i);
                     const auto side=m_LegIk->LegCount()==2 && i==0?"left":leg.Side();
@@ -3915,6 +3916,7 @@ void VulkanContext::UpdateUniformBuffer()
     if (m_HiZInspector) m_HiZInspector->Update(cullingCamera,m_CullingEnabled,m_OcclusionEnabled,m_VerifyCulling);
     if (m_FrustumDebug) m_FrustumDebug->Update(ubo,cullingCamera,m_CullingFrozen,
         m_HiZInspector?m_HiZInspector->SelectedSphere():glm::vec4(0),m_HiZInspector && m_HiZInspector->Enabled());
+    m_CharacterDebugVP=ubo.proj*ubo.view*ubo.model*m_CharacterPlacement;
     if(m_LegIkOverlay){
         const bool bilateral=m_LegIk->LegCount()==2;
         std::vector<glm::vec3> lines;
@@ -3966,7 +3968,7 @@ void VulkanContext::UpdateUniformBuffer()
             }
             if(m_VerifyLegIk)std::cout<<"[Skeleton Overlay] joints="<<joints<<" segments="<<segments<<" vertices="<<lines.size()<<std::endl;
         }
-        if(m_CharacterControl && !m_ControlDebug)lines.clear();
+        if(m_CharacterControl && (!m_ControlDebug || m_CharacterControl->Current().authored))lines.clear();
         m_LegIkOverlay->UpdateLines(ubo.proj*ubo.view*ubo.model*m_CharacterPlacement,lines);
     }
     // Uniform updates and readback happen only after the preceding render fence.
@@ -4191,7 +4193,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
         context.ConfigureHiZInspector(inspect,selection,mip,group);
         context.m_LegIkEnabled=legIkEnabled;
         context.m_PoseControls=postureControls;context.m_PoseControls.dragging=-1;
-        if(context.m_CharacterControl){context.m_CharacterControl->SetPoseSettings(context.m_PoseControls.Effective());context.m_CharacterControl->Restore(controllerState);}
+        if(context.m_CharacterControl){context.m_CharacterControl->SetContactSkinning(animation.dual);context.m_CharacterControl->SetPoseSettings(context.m_PoseControls.Effective());context.m_CharacterControl->Restore(controllerState);}
         context.m_ControlTestInput=controlInput;context.m_ControlTestOverride=controlOverride;context.m_ControlDebug=controlDebug;
         if(context.m_AnimationRig){context.m_AnimationControls=animation;context.m_AnimationControls.scrubbing=false;context.m_AnimationControls.modeDirty=context.m_AnimationControls.discontinuity=true;}
         if(context.m_Reflections){context.SetRayReflections(rayEnabled,rayDebug);context.m_Reflections->SetStylized(rayStylized);context.m_Reflections->SetFiltered(rayFiltered);}
@@ -4339,6 +4341,57 @@ void VulkanContext::SetReflectionTemporal(bool enabled){
     if(m_RoughFilter){m_RoughFilter->SetTemporal(enabled);std::cout<<"[Reflection Temporal] "<<(enabled?"ON":"OFF")<<" mode="<<(m_RoughFilter->Reprojection()?"motion":"static")<<" [Q]"<<std::endl;}
 }
 
+void VulkanContext::SetAuthoredWalking(bool enabled){
+    if(!m_CharacterControl)return;
+    m_CharacterControl->SetAuthoredWalking(enabled);m_AnimationControls.discontinuity=true;
+}
+void VulkanContext::StartCharacterRoute(bool footLock,double startTime){
+    if(!m_CharacterControl)return;
+    if(!std::isfinite(startTime) || startTime<0 || startTime>CharacterLocomotion::RouteDuration)throw std::runtime_error("Invalid replay warmup time");
+    m_CharacterControl->StartRoute(footLock);
+    const int steps=int(std::ceil(startTime*120));for(int i=0;i<steps;++i)m_CharacterControl->Update(float(startTime/steps),{});m_AnimationControls.playing=true;m_AnimationControls.discontinuity=true;ResetWorkbenchCamera();
+}
+void VulkanContext::StopCharacterRoute(){
+    if(m_CharacterControl)m_CharacterControl->StopRoute();m_ControlTestOverride=false;m_ControlTestInput={};
+}
+void VulkanContext::SetAuthoredFootLock(bool enabled){
+    if(m_CharacterControl){m_CharacterControl->SetAuthoredFootLock(enabled);m_AnimationControls.discontinuity=true;}
+}
+void VulkanContext::SetContactGround(float offset){if(m_CharacterControl){m_CharacterControl->SetContactGround(offset);if(m_CharacterControl->Current().authoredFootLock)m_AnimationControls.discontinuity=true;}}
+void VulkanContext::SetContactWindow(size_t side,float start,float end){if(m_CharacterControl){m_CharacterControl->SetContactWindow(side,start,end);if(m_CharacterControl->Current().authoredFootLock)m_AnimationControls.discontinuity=true;}}
+void VulkanContext::SetContactLabels(bool enabled){if(m_CharacterControl){const bool locking=m_CharacterControl->Current().authoredFootLock;m_CharacterControl->SetContactLabels(enabled);if(locking && !enabled)m_AnimationControls.discontinuity=true;}}
+std::array<glm::vec3,2> VulkanContext::CharacterFootScreen() const{
+    std::array<glm::vec3,2> result{};if(!m_CharacterControl)return result;
+    int width,height;glfwGetWindowSize(m_Window.GetHandle(),&width,&height);
+    auto feet=m_CharacterControl->AuthoredFeet();
+    if(m_CharacterControl->Current().authoredFootLock)for(size_t i=0;i<2;++i){const auto& lock=m_CharacterControl->Current().locks[i];if(lock.valid && lock.weight>.01f)feet[i]=lock.anchor;}
+    for(size_t i=0;i<2;++i){const auto clip=m_CharacterDebugVP*glm::vec4(feet[i],1);if(clip.w<=0)continue;
+        const auto ndc=glm::vec3(clip)/clip.w;
+        if(std::abs(ndc.x)>1 || std::abs(ndc.y)>1 || ndc.z<0 || ndc.z>1)continue;
+        result[i]={(ndc.x*.5f+.5f)*width,(ndc.y*.5f+.5f)*height,1};
+    }
+    return result;
+}
+void VulkanContext::SetWalkLoopRange(float start,float end){
+    if(!m_CharacterControl)return;
+    m_CharacterControl->SetLoopRange(start,end);m_AnimationControls.discontinuity=true;
+}
+void VulkanContext::SetWalkLoopPreview(bool enabled){
+    if(!m_CharacterControl)return;
+    m_CharacterControl->SetLoopPreview(enabled);m_AnimationControls.discontinuity=true;
+}
+void VulkanContext::SeekWalkLoop(float time){
+    if(!m_CharacterControl)return;
+    m_AnimationControls.playing=false;m_CharacterControl->SeekWalk(time);m_AnimationControls.discontinuity=true;
+}
+void VulkanContext::SetWalkReferenceSpeed(float speed){
+    if(m_CharacterControl)m_CharacterControl->SetReferenceSpeed(speed);
+}
+void VulkanContext::ResetCharacterControl(){
+    if(!m_CharacterControl)return;
+    m_CharacterControl->Reset();m_AnimationControls.discontinuity=true;
+}
+
 void VulkanContext::SetLegIkEnabled(bool enabled){
     if(!m_LegIk)throw std::runtime_error("No leg IK demo loaded");
     if(m_LegIkEnabled!=enabled){m_LegIkEnabled=enabled;m_AnimationControls.discontinuity=true;}
@@ -4352,7 +4405,7 @@ void VulkanContext::AdvanceAnimation(double seconds){
     glm::vec3 direction(0);
     auto window=m_Window.GetHandle();
     if(m_ControlTestOverride)direction=m_ControlTestInput;
-    else if(glfwGetWindowAttrib(window,GLFW_FOCUSED)){
+    else if(glfwGetWindowAttrib(window,GLFW_FOCUSED) && (!m_Workbench || !m_Workbench->CapturesKeyboard())){
         const float horizontal=float(glfwGetKey(window,GLFW_KEY_RIGHT)==GLFW_PRESS)-float(glfwGetKey(window,GLFW_KEY_LEFT)==GLFW_PRESS);
         const float vertical=float(glfwGetKey(window,GLFW_KEY_UP)==GLFW_PRESS)-float(glfwGetKey(window,GLFW_KEY_DOWN)==GLFW_PRESS);
         const glm::vec3 forward(-std::sin(m_CameraYaw),0,-std::cos(m_CameraYaw));
@@ -4456,6 +4509,13 @@ void VulkanContext::EnableWorkbench(std::shared_ptr<WorkbenchState> state) {
     m_Renderer->WaitForFrame();
     m_WorkbenchState=std::move(state);
     m_AnimationControls.visible=false;
+    m_PoseControls.visible=false;
+    if(m_CharacterControl && m_WorkbenchState->scene==4){
+        SetAuthoredWalking(m_WorkbenchState->authoredWalk);
+        if(m_WorkbenchState->authoredWalk){
+            const auto& preset=GetShowcase(4);SetWalkLoopRange(preset.walkLoopStart,preset.walkLoopEnd);
+        }
+    }
     m_Workbench=std::make_unique<Workbench>(m_Window.GetHandle(),m_Instance,*m_PhysicalDevice,
         *m_LogicalDevice,*m_Swapchain,m_WorkbenchState);
     m_Renderer->SetWorkbench(m_Workbench.get());

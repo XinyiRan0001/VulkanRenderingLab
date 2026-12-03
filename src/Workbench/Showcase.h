@@ -4,7 +4,7 @@
 
 class VulkanContext;
 
-enum class ShowcaseTechnique { MirrorStyles, Reflections, AmbientOcclusion, Denoising, SampleBudget, Occlusion, Culling, Shadows, AdaptiveSampling, HitHistory, TemporalHistory };
+enum class ShowcaseTechnique { MirrorStyles, Reflections, AmbientOcclusion, Denoising, SampleBudget, Occlusion, Culling, Shadows, AdaptiveSampling, HitHistory, TemporalHistory, LegIk };
 struct ShowcaseStep {
     const char* title;
     const char* observation;
@@ -20,10 +20,12 @@ struct ShowcasePreset {
     uint32_t instances;
     float yaw, pitch;
     std::array<ShowcaseStep,3> steps;
+    float walkLoopStart=0,walkLoopEnd=-1;
 };
 struct WorkbenchState {
     int scene = 0, requestedScene = -1, tourStep = 0;
     bool ao = true, temporalAo = false, halfAo = false, styles = true, reflections = true;
+    bool legIk = true, skeleton = false, authoredWalk = true, loopInspector = false, contactInspector = false;
     bool culling = true, occlusion = true, denoising = true;
     int view = 0, shadow = 3, aoSamples = 32, reflectionSamples = 8;
     float radius = .5f, bias = .025f;
@@ -36,7 +38,7 @@ struct WorkbenchState {
     bool help = false, visibilityInspector = false, roughPoseLocked = false;
     int inspectorGroup = 0, inspectorInstance = -1, inspectorMip = 0;
 };
-constexpr int ShowcaseCount = 4;
+constexpr int ShowcaseCount = 5;
 const ShowcasePreset& GetShowcase(int id);
 const ShowcasePreset& SelectShowcase(WorkbenchState&,int id);
 void RequestShowcase(WorkbenchState&,int id);
