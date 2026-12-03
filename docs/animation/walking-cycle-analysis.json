@@ -1,0 +1,689 @@
+{
+  "asset": "assets\\models\\character\\final.glb",
+  "sha256": "866b896d92d059b883cc85b203fb507ccd1af87fbde178faabe777599df9a70a",
+  "clip": "walking",
+  "sample_intervals": 120,
+  "screen_samples": 151,
+  "trajectory_reference_max_error": 2.5726967724515326e-06,
+  "eligible_pairs": 2983,
+  "criteria": "duration >=0.9s, both feet X excursion >0.5 and both forward/backward velocities inside range; heuristic, not proof of a full gait cycle",
+  "score": "max foot gap / 0.1 + joint RMS degrees / 5 + max joint degrees / 20; ranking only",
+  "baseline": {
+    "start": 0.0,
+    "end": 1.875,
+    "duration": 1.875,
+    "score": 10.50941638272109,
+    "foot_gap": [
+      0.4635814865639206,
+      0.6541049496768774
+    ],
+    "foot_velocity_gap": [
+      0.7971320291272346,
+      2.1847761610039957
+    ],
+    "joint_position_max_gap": 0.6376522039950494,
+    "world_matrix_max_gap": 0.7914878932194349,
+    "joint_rms_degrees": 8.503797770298403,
+    "joint_max_degrees": 45.35214663785273,
+    "groups": {
+      "legs": 36.469982839343764,
+      "arms": 34.29775579784726,
+      "skirt": 45.35214663785273,
+      "body": 4.511697438236729
+    },
+    "worst_joints": [
+      {
+        "name": "Hem.B.002.L",
+        "degrees": 45.35214663785273
+      },
+      {
+        "name": "Toes.L",
+        "degrees": 36.469982839343764
+      },
+      {
+        "name": "UpperArm.L",
+        "degrees": 34.29775579784726
+      },
+      {
+        "name": "Hem.F.001.R",
+        "degrees": 30.854736746878075
+      },
+      {
+        "name": "UpperLeg.R",
+        "degrees": 29.89689161992876
+      },
+      {
+        "name": "Hem.B.003.L",
+        "degrees": 27.89482769808425
+      },
+      {
+        "name": "UpperArm.R",
+        "degrees": 25.336753506539857
+      },
+      {
+        "name": "Foot.L",
+        "degrees": 22.965147890053117
+      },
+      {
+        "name": "LowerArm.L",
+        "degrees": 19.347416507786164
+      },
+      {
+        "name": "UpperLeg.L",
+        "degrees": 17.169128070593185
+      },
+      {
+        "name": "Foot.R",
+        "degrees": 12.25798472496157
+      },
+      {
+        "name": "Hem.G.001",
+        "degrees": 9.999004135596072
+      }
+    ],
+    "root_position_gap": 0.00020039081573486328,
+    "morph_max_gap": 0.0,
+    "foot_x_excursion": [
+      1.4799865260003953,
+      1.2841541974422772
+    ],
+    "motion_filter": true
+  },
+  "candidates": [
+    {
+      "start": 0.416667,
+      "end": 1.875,
+      "duration": 1.458333,
+      "score": 8.044766214403026e-06,
+      "foot_gap": [
+        4.0127690340966827e-07,
+        4.865142905252955e-07
+      ],
+      "foot_velocity_gap": [
+        0.5254973622557213,
+        2.3396537432898836
+      ],
+      "joint_position_max_gap": 4.848815383765339e-07,
+      "world_matrix_max_gap": 7.740044612181141e-07,
+      "joint_rms_degrees": 6.371747082009114e-06,
+      "joint_max_degrees": 3.8105477854964984e-05,
+      "groups": {
+        "legs": 1.2431131930566637e-05,
+        "arms": 1.6555285230907e-05,
+        "skirt": 3.8105477854964984e-05,
+        "body": 0.0
+      },
+      "worst_joints": [
+        {
+          "name": "Hem.B.002.L",
+          "degrees": 3.8105477854964984e-05
+        },
+        {
+          "name": "Hem.B.003.L",
+          "degrees": 3.376456193479756e-05
+        },
+        {
+          "name": "Hem.F.001.R",
+          "degrees": 2.5896236867758322e-05
+        },
+        {
+          "name": "Hem.F.002.R",
+          "degrees": 2.57267940218489e-05
+        },
+        {
+          "name": "Hem.F.003.R",
+          "degrees": 2.119010463505988e-05
+        },
+        {
+          "name": "LowerArm.L",
+          "degrees": 1.6555285230907e-05
+        },
+        {
+          "name": "LowerLeg.R",
+          "degrees": 1.2431131930566637e-05
+        },
+        {
+          "name": "Toes.L",
+          "degrees": 1.0799477313527668e-05
+        },
+        {
+          "name": "Hem.G.001",
+          "degrees": 8.365239156607494e-06
+        },
+        {
+          "name": "LowerLeg.L",
+          "degrees": 7.636383641665691e-06
+        },
+        {
+          "name": "Thumbdistal.R",
+          "degrees": 7.443026089337883e-06
+        },
+        {
+          "name": "Foot.L",
+          "degrees": 6.830189170012753e-06
+        }
+      ],
+      "root_position_gap": 1.7186652101486288e-10,
+      "morph_max_gap": 0.0,
+      "foot_x_excursion": [
+        1.4799865260003953,
+        1.2841541974422772
+      ],
+      "motion_filter": true,
+      "foot_velocity_gap_240hz": [
+        0.525440124639877,
+        2.3404463449262516
+      ],
+      "worst_velocity_joints": [
+        {
+          "name": "Hem.B.002.L",
+          "delta_degrees_per_second": 222.2003058426826
+        },
+        {
+          "name": "Hem.B.003.L",
+          "delta_degrees_per_second": 167.81893608037763
+        },
+        {
+          "name": "Hem.F.001.R",
+          "delta_degrees_per_second": 151.2022101054908
+        },
+        {
+          "name": "Toes.L",
+          "delta_degrees_per_second": 113.98313763058651
+        },
+        {
+          "name": "Hem.F.002.R",
+          "delta_degrees_per_second": 74.86704516722071
+        },
+        {
+          "name": "LowerLeg.R",
+          "delta_degrees_per_second": 67.65756506652032
+        },
+        {
+          "name": "LowerArm.L",
+          "delta_degrees_per_second": 67.12393990661923
+        },
+        {
+          "name": "Hem.F.003.R",
+          "delta_degrees_per_second": 61.92963175472515
+        }
+      ]
+    },
+    {
+      "start": 0.125,
+      "end": 1.703125,
+      "duration": 1.578125,
+      "score": 1.6496035657749848,
+      "foot_gap": [
+        0.04578707981422467,
+        0.0241282119752389
+      ],
+      "foot_velocity_gap": [
+        4.099207659335136,
+        5.333296792412033
+      ],
+      "joint_position_max_gap": 0.25342575537642914,
+      "world_matrix_max_gap": 0.3527022033029752,
+      "joint_rms_degrees": 2.8957681303068377,
+      "joint_max_degrees": 12.251582831427411,
+      "groups": {
+        "legs": 12.251582831427411,
+        "arms": 12.004949590101225,
+        "skirt": 4.050519000957922,
+        "body": 1.5880403149109732
+      },
+      "worst_joints": [
+        {
+          "name": "Foot.L",
+          "degrees": 12.251582831427411
+        },
+        {
+          "name": "UpperArm.L",
+          "degrees": 12.004949590101225
+        },
+        {
+          "name": "LowerArm.L",
+          "degrees": 10.493389736748545
+        },
+        {
+          "name": "LowerLeg.L",
+          "degrees": 9.998146630715652
+        },
+        {
+          "name": "Toes.R",
+          "degrees": 9.936837617428163
+        },
+        {
+          "name": "HairBack.B.002.L",
+          "degrees": 7.706038780771085
+        },
+        {
+          "name": "LowerLeg.R",
+          "degrees": 7.541415603705353
+        },
+        {
+          "name": "CTRL.E.L",
+          "degrees": 7.291137484478152
+        },
+        {
+          "name": "LowerArm.R",
+          "degrees": 6.357842410542971
+        },
+        {
+          "name": "Toes.L",
+          "degrees": 6.112359549550173
+        },
+        {
+          "name": "HairBack.B.002.R",
+          "degrees": 5.792810003337776
+        },
+        {
+          "name": "Foot.R",
+          "degrees": 5.489152219840462
+        }
+      ],
+      "root_position_gap": 0.008571312549320087,
+      "morph_max_gap": 0.0,
+      "foot_x_excursion": [
+        1.4799865260003953,
+        1.2841537143861692
+      ],
+      "motion_filter": true,
+      "foot_velocity_gap_240hz": [
+        4.1018546872342965,
+        5.318137578782966
+      ],
+      "worst_velocity_joints": [
+        {
+          "name": "LowerLeg.R",
+          "delta_degrees_per_second": 306.10851563230517
+        },
+        {
+          "name": "UpperLeg.L",
+          "delta_degrees_per_second": 137.6068191093408
+        },
+        {
+          "name": "Hem.B.002.L",
+          "delta_degrees_per_second": 111.09974387708807
+        },
+        {
+          "name": "Toes.R",
+          "delta_degrees_per_second": 109.18636452942337
+        },
+        {
+          "name": "Toes.L",
+          "delta_degrees_per_second": 82.43743158987786
+        },
+        {
+          "name": "Hem.F.001.R",
+          "delta_degrees_per_second": 76.35117679783279
+        },
+        {
+          "name": "HairBack.B.002.L",
+          "delta_degrees_per_second": 70.76586812149435
+        },
+        {
+          "name": "LowerArm.R",
+          "delta_degrees_per_second": 69.3734824398344
+        }
+      ]
+    },
+    {
+      "start": 0.3125,
+      "end": 1.765625,
+      "duration": 1.453125,
+      "score": 1.836221055141329,
+      "foot_gap": [
+        0.03434419804068998,
+        0.08857069627229651
+      ],
+      "foot_velocity_gap": [
+        0.25310182353344773,
+        1.1227829753204057
+      ],
+      "joint_position_max_gap": 0.11925212902446009,
+      "world_matrix_max_gap": 0.1666870081853991,
+      "joint_rms_degrees": 2.1309763896583425,
+      "joint_max_degrees": 10.486376289733908,
+      "groups": {
+        "legs": 10.486376289733908,
+        "arms": 5.836353361988971,
+        "skirt": 3.0631933407842977,
+        "body": 0.0
+      },
+      "worst_joints": [
+        {
+          "name": "LowerLeg.R",
+          "degrees": 10.486376289733908
+        },
+        {
+          "name": "UpperLeg.R",
+          "degrees": 10.189902472761288
+        },
+        {
+          "name": "Toes.R",
+          "degrees": 7.038230062535388
+        },
+        {
+          "name": "HairBack.B.002.L",
+          "degrees": 5.944906543445988
+        },
+        {
+          "name": "UpperArm.R",
+          "degrees": 5.836353361988971
+        },
+        {
+          "name": "Foot.R",
+          "degrees": 5.790536664620119
+        },
+        {
+          "name": "CTRL.E.L",
+          "degrees": 5.624935086524258
+        },
+        {
+          "name": "LowerLeg.L",
+          "degrees": 5.219660337589084
+        },
+        {
+          "name": "Foot.L",
+          "degrees": 5.15384244466632
+        },
+        {
+          "name": "LowerArm.L",
+          "degrees": 5.13271182440897
+        },
+        {
+          "name": "HairBack.B.002.R",
+          "degrees": 4.469287825479856
+        },
+        {
+          "name": "HairBack.A.002.R",
+          "degrees": 4.140179018460964
+        }
+      ],
+      "root_position_gap": 0.0050818462885464655,
+      "morph_max_gap": 0.0,
+      "foot_x_excursion": [
+        1.4799865260003953,
+        1.2841537143861692
+      ],
+      "motion_filter": true,
+      "foot_velocity_gap_240hz": [
+        0.2802644464579962,
+        1.0295029202422625
+      ],
+      "worst_velocity_joints": [
+        {
+          "name": "LowerLeg.R",
+          "delta_degrees_per_second": 155.04432316053473
+        },
+        {
+          "name": "UpperLeg.R",
+          "delta_degrees_per_second": 140.81591665305294
+        },
+        {
+          "name": "Toes.R",
+          "delta_degrees_per_second": 97.54747361187638
+        },
+        {
+          "name": "HairBack.B.002.L",
+          "delta_degrees_per_second": 84.54064865154486
+        },
+        {
+          "name": "UpperArm.R",
+          "delta_degrees_per_second": 80.6158086171662
+        },
+        {
+          "name": "CTRL.E.L",
+          "delta_degrees_per_second": 79.98305256413003
+        },
+        {
+          "name": "Foot.L",
+          "delta_degrees_per_second": 79.85451213109383
+        },
+        {
+          "name": "Foot.R",
+          "delta_degrees_per_second": 76.65440444219323
+        }
+      ]
+    },
+    {
+      "start": 0.0625,
+      "end": 1.109375,
+      "duration": 1.046875,
+      "score": 3.3949502709600594,
+      "foot_gap": [
+        0.046254191875012715,
+        0.044957710807770036
+      ],
+      "foot_velocity_gap": [
+        4.811161434258871,
+        2.047222443870331
+      ],
+      "joint_position_max_gap": 0.6777617794821014,
+      "world_matrix_max_gap": 0.9260880343702733,
+      "joint_rms_degrees": 5.972848260298142,
+      "joint_max_degrees": 34.75677400300608,
+      "groups": {
+        "legs": 34.75677400300608,
+        "arms": 32.49139115766565,
+        "skirt": 0.3933663106799323,
+        "body": 3.4831132197576675
+      },
+      "worst_joints": [
+        {
+          "name": "LowerLeg.L",
+          "degrees": 34.75677400300608
+        },
+        {
+          "name": "UpperArm.R",
+          "degrees": 32.49139115766565
+        },
+        {
+          "name": "LowerArm.R",
+          "degrees": 30.000461106334956
+        },
+        {
+          "name": "UpperLeg.L",
+          "degrees": 22.18119725042636
+        },
+        {
+          "name": "Toes.L",
+          "degrees": 18.546096091699113
+        },
+        {
+          "name": "Foot.L",
+          "degrees": 14.77233496660325
+        },
+        {
+          "name": "UpperArm.L",
+          "degrees": 13.906375642252867
+        },
+        {
+          "name": "Toes.R",
+          "degrees": 10.686205770544781
+        },
+        {
+          "name": "LowerLeg.R",
+          "degrees": 9.452892075570727
+        },
+        {
+          "name": "UpperLeg.R",
+          "degrees": 6.697692575485276
+        },
+        {
+          "name": "Spine",
+          "degrees": 3.4831132197576675
+        },
+        {
+          "name": "HairBack.B.002.L",
+          "degrees": 2.709369751386533
+        }
+      ],
+      "root_position_gap": 0.004982798364010499,
+      "morph_max_gap": 0.0,
+      "foot_x_excursion": [
+        0.910166194806458,
+        0.7461672678166852
+      ],
+      "motion_filter": true,
+      "foot_velocity_gap_240hz": [
+        4.814046395098834,
+        2.077475207799478
+      ],
+      "worst_velocity_joints": [
+        {
+          "name": "LowerLeg.L",
+          "delta_degrees_per_second": 284.43290568623235
+        },
+        {
+          "name": "LowerLeg.R",
+          "delta_degrees_per_second": 252.03166950194364
+        },
+        {
+          "name": "UpperLeg.R",
+          "delta_degrees_per_second": 216.99000934239083
+        },
+        {
+          "name": "Toes.R",
+          "delta_degrees_per_second": 153.89006756137064
+        },
+        {
+          "name": "UpperArm.L",
+          "delta_degrees_per_second": 139.13955032116516
+        },
+        {
+          "name": "UpperArm.R",
+          "delta_degrees_per_second": 133.9585234605068
+        },
+        {
+          "name": "Toes.L",
+          "delta_degrees_per_second": 121.16348984957502
+        },
+        {
+          "name": "HairBack.B.002.L",
+          "delta_degrees_per_second": 70.77513516038043
+        }
+      ]
+    },
+    {
+      "start": 0.541667,
+      "end": 1.796875,
+      "duration": 1.255208,
+      "score": 3.6759849674285068,
+      "foot_gap": [
+        0.20085306009355297,
+        0.055671163228440984
+      ],
+      "foot_velocity_gap": [
+        1.0180950024884865,
+        6.0403116021844125
+      ],
+      "joint_position_max_gap": 0.18138914621795185,
+      "world_matrix_max_gap": 0.6438129902507307,
+      "joint_rms_degrees": 3.4312955760917774,
+      "joint_max_degrees": 19.623905025492427,
+      "groups": {
+        "legs": 7.692894682949435,
+        "arms": 9.975503008335716,
+        "skirt": 19.623905025492427,
+        "body": 0.0
+      },
+      "worst_joints": [
+        {
+          "name": "Hem.F.002.R",
+          "degrees": 19.623905025492427
+        },
+        {
+          "name": "Hem.B.003.L",
+          "degrees": 17.200698821333454
+        },
+        {
+          "name": "Hem.F.003.R",
+          "degrees": 16.183001606524858
+        },
+        {
+          "name": "Hem.B.002.L",
+          "degrees": 14.993119934836995
+        },
+        {
+          "name": "Hem.F.001.R",
+          "degrees": 10.533610808583141
+        },
+        {
+          "name": "LowerArm.L",
+          "degrees": 9.975503008335716
+        },
+        {
+          "name": "LowerLeg.L",
+          "degrees": 7.692894682949435
+        },
+        {
+          "name": "UpperLeg.R",
+          "degrees": 5.588373268023458
+        },
+        {
+          "name": "LowerLeg.R",
+          "degrees": 5.324636310625295
+        },
+        {
+          "name": "Foot.R",
+          "degrees": 3.4601350202399543
+        },
+        {
+          "name": "Hem.G.001",
+          "degrees": 3.271403771260631
+        },
+        {
+          "name": "Toes.R",
+          "degrees": 3.234807464781014
+        }
+      ],
+      "root_position_gap": 0.0029677727822530198,
+      "morph_max_gap": 0.0,
+      "foot_x_excursion": [
+        1.4799865260003953,
+        1.1269599993092765
+      ],
+      "motion_filter": true,
+      "foot_velocity_gap_240hz": [
+        1.0166851071959877,
+        6.040724456739498
+      ],
+      "worst_velocity_joints": [
+        {
+          "name": "Hem.B.002.L",
+          "delta_degrees_per_second": 540.179762040078
+        },
+        {
+          "name": "Hem.B.003.L",
+          "delta_degrees_per_second": 406.317775971448
+        },
+        {
+          "name": "Hem.F.001.R",
+          "delta_degrees_per_second": 369.97408787157343
+        },
+        {
+          "name": "Toes.L",
+          "delta_degrees_per_second": 273.99109772894076
+        },
+        {
+          "name": "Hem.F.002.R",
+          "delta_degrees_per_second": 180.07922107273316
+        },
+        {
+          "name": "LowerArm.L",
+          "delta_degrees_per_second": 163.88938821285956
+        },
+        {
+          "name": "LowerLeg.R",
+          "delta_degrees_per_second": 163.00195079823516
+        },
+        {
+          "name": "Hem.F.003.R",
+          "delta_degrees_per_second": 148.5493503637891
+        }
+      ]
+    }
+  ]
+}

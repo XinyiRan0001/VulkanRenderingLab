@@ -16,11 +16,17 @@ Build Release, then launch without arguments or double-click **Launch Workbench.
 
 The default interface opens **Animated mirrors**, with a scene selector, live render settings, animation controls and GPU profiling. Switch to **Rough reflections**, **GPU visibility**, or **Reflection sampling lab** from the left panel. Each showcase offers a three-step guided comparison with observation goals, baseline/technique toggles and explicit limitations. **Reset showcase** restores its scene, parameters, camera and animation for another presentation. Drag the scene to orbit; use the wheel to zoom.
 
+The **Character locomotion** showcase integrates the existing flat-ground procedural controller, foot-contact IK and dynamic mirrors with `final.glb`. Open it directly with `--workbench-character`. Its default authored mode blends Idle and walking with distance-driven phase; a separate procedural mode provides contact IK. A [pose-matched walking interval](docs/walking-cycle-analysis.zh-CN.md) is selected by default; endpoint velocities still differ. An optional experimental authored-foot-lock toggle blends world anchors, two-bone IK and bounded pelvis correction using editable draft contact timing. Paired IK-on/off replay buttons run the same starting, stopping and turning route for comparison.
+
 The [reflection sampling lab](docs/reflection-lab-workbench.md) brings fixed, spatial-score and temporal-score sampling into the same interface, with stationary/moving/visibility-step presets, sample-count and temporal-variation views, and GPU timings labeled with the completed configuration. Open it directly with `--workbench-lab`. The underlying [adaptive sampling experiment](docs/reflection-adaptive-sampling.md) has mixed quality results and no demonstrated speedup; the lab starts with fixed 2-spp sampling.
 
 ![Renderer workbench](docs/images/renderer-workbench.png)
 
 See the [workbench guide](docs/workbench.md) for layout, controls and architecture. Existing command-line demo and benchmark invocations remain available without the workbench. This project is a rendering workbench rather than a general-purpose scene editor.
+
+For an interview or screen recording, follow the [three-minute demonstration and evidence guide (Chinese)](docs/portfolio-demo.zh-CN.md). Run `.\tools\verify-portfolio.ps1` for a Release build, CTest and the showcase acceptance checks.
+
+An optional [final-frame TAA prototype](docs/final-taa.md) adds centered projection jitter, motion reprojection, depth rejection and neighborhood clipping after tone mapping. Enable it with `--workbench --taa on`; it is disabled by default, and marked mirror materials reject color history.
 
 ## Rendering highlights
 
@@ -90,7 +96,7 @@ Run from the repository root so asset and shader paths resolve:
 
 ```powershell
 # Animated character with stylized ray-traced mirrors
-.\build\Release\VulkanRenderingLab.exe --ray-query-scene --animated-scene assets/models/character/character.glb --animation Hello --paused
+.\build\Release\VulkanRenderingLab.exe --ray-query-scene --animated-scene assets/models/character/final.glb --animation walking --paused
 
 # Raster material and shadow lab
 .\build\Release\VulkanRenderingLab.exe --no-workbench

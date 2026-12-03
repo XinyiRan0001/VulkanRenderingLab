@@ -4,7 +4,7 @@ This document consolidates the renderer work completed around **BLAS/TLAS update
 
 ## System map
 
-The renderer combines C++17/Vulkan resource management with GPU skeletal deformation, raster PBR, HDR image-based lighting, dynamic ray-query reflections, screen-space AO and GPU-driven visibility. The workbench presents three curated scenes: animated stylized mirrors, rough reflections and GPU visibility. Existing command-line experiments remain available separately.
+The renderer combines C++17/Vulkan resource management with GPU skeletal deformation, raster PBR, HDR image-based lighting, dynamic ray-query reflections, screen-space AO and GPU-driven visibility. The workbench presents five curated scenes: animated stylized mirrors, rough reflections, GPU visibility, the reflection sampling lab and character locomotion. Existing command-line experiments remain available separately.
 
 The animated reflection path follows:
 
@@ -122,6 +122,14 @@ The temporal-off optimization's nine image pairs matched exactly. Blur validatio
 
 ## Reflection rendering and quality inspection
 
+An optional [final-frame TAA prototype](final-taa.md) resolves the tone-mapped
+scene before ImGui. It uses centered eight-phase jitter, current-frame
+unjittering, motion/depth validation and neighborhood clipping. Mirror materials
+carry a TAA-only reactive tag in the motion buffer, protecting reflected content
+without excluding ordinary objects sharing their instance. It is disabled by
+default, skips sky accumulation, and its cost is included in the main interval
+when enabled. It is separate from the AO/reflection temporal estimators below.
+
 The stylized mirror path uses inline fragment Ray Query, bounded reflections within reflections, alpha-aware hit acceptance, PBR hit shading and per-mirror Toon/cool-warm styles. Its cost belongs to the main interval; the separate rough-trace column cannot isolate ideal-mirror traversal.
 
 The rough path uses BRDF/PDF-weighted GGX sampling, reflection-hit/geometry-guided spatial filtering, and optional static accumulation or receiver-reprojected short history with reflected-hit rejection. The latter tolerates camera/character motion on the demo's static floor receivers; it is not reflected-object motion tracking. See [implementation and validation](reflection-reprojection.md). Receiver Fresnel and finite-sample normalization/reference checks are documented in the [rendering notes](rendering-notes.md).
@@ -132,7 +140,9 @@ The workbench adds Raw/Filtered × 1/8-sample presets, a pinned Hello reference 
 
 ## Portfolio workbench and GPU visibility
 
-The zero-argument entry point now opens a Dear ImGui rendering workbench. Three scene presets and nine guided observations explain what to inspect, provide baseline/technique controls, and state limitations. Reset showcase restores scene parameters, camera, animation, guide progress and profiler history. Scene catalog, controller, UI and automated scenarios are separate modules under `src/Workbench/`.
+The zero-argument entry point now opens a Dear ImGui rendering workbench. Five scene presets and fifteen guided observations explain what to inspect, provide baseline/technique controls, and state limitations. Reset showcase restores scene parameters, camera, animation, guide progress and profiler history. Scene catalog, controller, UI and automated scenarios are separate modules under `src/Workbench/`.
+
+The [reflection sampling lab](reflection-lab-workbench.md) adds fixed/spatial/temporal budget policies, stationary/continuous/visibility-step motion and sample-count/temporal-variation/color-rejection views. Its profiler labels the reported frame's configuration and waits for matching data after changes. Statistics use temporal luminance moments with current ideal-hit validation; the geometric experiment remains limited to one translated rigid object and a planar receiver. [Measured quality and cost](reflection-temporal-variance.md) are mixed, so fixed 2-spp sampling is the lab baseline. This does not provide general skinned reflected-object history tracking.
 
 The GPU visibility scene exposes completed-frame counts and per-group statistics from existing small readbacks. Submitted plus frustum-rejected plus Hi-Z-rejected equals tracked instances. Static scene geometry is excluded, and surviving culling does not imply visible pixels. The switches independently bypass frustum and Hi-Z rejection; GPU compaction and depth setup still run.
 
@@ -150,6 +160,7 @@ ctest --test-dir build -C Release --output-on-failure
 .\tools\verify-workbench.ps1
 .\tools\verify-visibility-workbench.ps1
 .\tools\verify-rough-workbench.ps1
+.\tools\verify-reflection-lab.ps1
 
 # Controlled rendering captures, separate from the workbench UI
 .\tools\benchmark-ray-reflections.ps1 -OutputDirectory build/new-frame-profile -FrameProfile

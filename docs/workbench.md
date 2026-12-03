@@ -14,7 +14,7 @@ On Windows, double-click `Launch Workbench.cmd` to start with the correct asset/
 
 ## Explore
 
-- **Animated mirrors** is the opening scene: a GPU-skinned glTF character, PBR objects, two stylized mirrors and HDR lighting. Toggle mirror styles or reflections to see their contribution. Pause or scrub animation to inspect a pose.
+- **Animated mirrors** is the opening scene: the GPU-skinned `final.glb` character playing `walking`, PBR objects, two stylized mirrors and HDR lighting. Toggle mirror styles or reflections to see their contribution. Pause or scrub animation to inspect a pose. See [character asset notes](character-asset.md) for import checks and animation limitations.
 - **Rough reflections** demonstrates BRDF-weighted ray sampling and guided filtering. Change reflection sample count to inspect the noise/cost tradeoff.
 - **GPU visibility** demonstrates multiple geometry groups, compute frustum/Hi-Z visibility and indexed indirect draws. Compare frustum testing and Hi-Z occlusion settings, inspect completed GPU counts, and open the embedded Hi-Z inspector.
 - **Reflection sampling lab** integrates fixed, spatial-score and temporal-score sampling, three motion presets, sample/variation/rejection views and configuration-labeled GPU timings. Open directly with `--workbench-lab`; see the [lab guide](reflection-lab-workbench.md). Its live controls demonstrate an experiment with mixed image-quality results, not a proven optimization.
@@ -27,9 +27,12 @@ The inspector on the right exposes shadow mode, AO parameters, resolution, tempo
 
 ## Suggested interview walkthrough
 
+The [three-minute portfolio route (Chinese)](portfolio-demo.zh-CN.md) gives timed actions, a spoken outline, supported claims and recording preparation. For a longer conversation, use all four pages:
+
 1. **Animated mirrors:** pause the character, compare mirror styles, then toggle ray-query reflections and AO. Explain how one GPU deformation output feeds raster and acceleration structures, and distinguish stylized shading from physical transport.
 2. **Rough reflections:** compare guided filtering, then one versus eight reflection samples. Explain the noise/detail/cost tradeoff rather than presenting lower quality as a free optimization.
-3. **GPU visibility:** compare Hi-Z and frustum testing at a fixed view. Visible output should remain stable. Orbit to vary coverage, and finish with the shadow comparison. Use the profiler to discuss workload dependence, not to claim a benchmark from a live toggle.
+3. **Reflection sampling lab:** hold a common pose and 2-spp budget while switching Fixed, Spatial score and Temporal score. Inspect sample counts, temporal variation and color rejection, then replay the visibility step. Explain the single-rigid-object scope and mixed results.
+4. **GPU visibility:** compare Hi-Z and frustum testing at a fixed view. Visible output should remain stable. Orbit to vary coverage, and finish with the shadow comparison. Use the profiler to discuss workload dependence, not to claim a benchmark from a live toggle.
 
 Reset showcase before another presentation for a reproducible starting point. The built-in Guide and per-step limitations make the same route accessible without documentation.
 
@@ -72,11 +75,12 @@ Inspector selection and preview state survive AO resolution changes and window r
 
 ## Performance panel
 
-GPU frame time is an exponential moving average of completed timestamp results. The graph displays recent GPU intervals, while phase values show the latest completed result. FPS is application frame rate, not an estimate derived from GPU milliseconds. Phase durations include dependencies/waits. The measured GPU interval excludes the independent UI submission, CPU work, acquire and presentation. Use command-line benchmark tools for controlled comparisons; the workbench changes framing and adds interactive UI work.
+In the original three showcases, GPU frame time is an exponential moving average of completed timestamp results. The graph displays recent GPU intervals, while phase values show the latest completed result. The reflection sampling lab instead shows the latest reported frame with its strategy, budget and preset, hiding intervals until its configuration matches the controls. It does not combine different strategies in an EMA. FPS is application frame rate, not an estimate derived from GPU milliseconds. Phase durations include dependencies/waits. The measured GPU interval excludes the independent UI submission, CPU work, acquire and presentation. Use command-line benchmark tools for controlled comparisons; the workbench changes framing and adds interactive UI work.
 
 ## Structure
 
-- `src/Workbench/Showcase.h/.cpp`: renderer-independent preset catalog, nine observation steps/limitations, session state, validated selection and deferred reset requests.
+- `src/Workbench/Showcase.h/.cpp`: renderer-independent preset catalog, twelve observation steps/limitations, session state, validated selection and deferred reset requests.
+- `src/Workbench/ReflectionLabPanel.cpp`: sampling strategy, motion preset and reflection diagnostic controls for the rigid lab.
 - `src/Workbench/ShowcaseController.cpp`: maps guided comparison actions to renderer operations and handles prerequisites.
 - `src/Workbench/ShowcaseSmoke.h/.cpp`: automated comparison/rebuild/reset scenarios, isolated from normal UI flow.
 - `src/Workbench/Workbench.h/.cpp`: UI layout, guide navigation, GLFW input integration, and the independent Vulkan UI pass.
@@ -89,12 +93,17 @@ The UI follows the existing one-frame-in-flight fence. Resource changes wait for
 
 ## Checks
 
+The unified [portfolio acceptance entry](../tools/verify-portfolio.ps1) builds Release, runs CTest and the default-entry/showcase checks, and writes a versioned execution report, logs and screenshots below `build/portfolio-acceptance`. The dated records below describe earlier validation runs and retain their original test counts.
+
+The 2026-12-03 portfolio acceptance passed the Release build, all 21 CTest targets, the ordinary workbench entry and all four showcase verification groups on integration baseline `fa58d1d`. It includes the lab's timing attribution and variance view checks. The [portfolio demonstration guide](portfolio-demo.zh-CN.md) records the presentation route and the scope of this acceptance.
+
 ```powershell
 cmake --build build --config Release -j 6
 ctest --test-dir build -C Release --output-on-failure
 .\tools\verify-workbench.ps1
 .\tools\verify-visibility-workbench.ps1
 .\tools\verify-rough-workbench.ps1
+.\tools\verify-reflection-lab.ps1
 ```
 
 The verification script enables synchronization validation and captures all nine baseline/technique pairs at a fixed pose. It exercises three actual half-resolution rebuilds and three same-scene resets, then returns to the opening scene. It checks exit status, validation logs, rebuild counts and capture completeness. The application smoke mode also checks comparison and reset state. Captures/logs go under `build/workbench-validation/`. For a standalone final capture use `--workbench-smoke-test --frames 34 --capture-frame 33 --capture build/workbench.png`.
@@ -124,3 +133,93 @@ comparison overhead. These views override Raw/Filtered selection on reflection
 receivers; keep Reflections on and use the final shaded scene. Selecting a view
 does not enable temporal history. Fixed-pose presets restore Shaded result, while
 AO/window rebuilds preserve the selected view. See the [diagnostic reference](reflection-reprojection.md#history-diagnostics-and-same-frame-comparison).
+
+## Character locomotion
+
+Select **Character locomotion** in the left panel, or launch with `--workbench-character`. This scene uses `final.glb`. Authored walking is enabled by default: local TRS and morph weights blend between a fixed Idle pose and the walking clip, and playback phase advances from actual travel distance divided by the reference speed. Disable Authored walking to compare the existing procedural controller and two-bone leg IK. Changing mode resets the character.
+
+Click the scene to return focus from UI controls, then use arrow keys to move and turn. Space pauses movement. The Character control panel provides reset, simulation time scale, reference walking speed and current blend/time readouts. Leg-IK comparison and skeleton/contact debug lines are available in procedural mode. Reset showcase rebuilds the scene and restores its initial character and control settings. The animation clip selector and timeline are omitted because this mode depends on input history.
+
+The final pose feeds GPU skinning, shadows, prepass and dynamic ray-query mirrors. Ground is a fixed plane; terrain queries, obstacle collision and cloth collision are not implemented.
+
+For a deterministic movement, pause/resume, IK comparison, reset and scene-switch smoke run:
+
+```powershell
+.\build\Release\VulkanRenderingLab.exe --workbench-character-test --frames 145 --capture-frame 144 --capture build/character-lab.png
+```
+
+### Inspect a walking cycle
+
+The character showcase now starts with the pose-matched source interval **0.416666667–1.875 seconds**, rather than the whole clip. It closes the full-body pose but still has endpoint velocity differences; see the [cycle analysis](walking-cycle-analysis.zh-CN.md). Launch `--workbench-character --walk-loop-preview` to inspect the default in place, or add paired `--walk-loop-start` / `--walk-loop-end` values to compare a custom interval.
+
+In **Character locomotion**, leave **Authored walking** enabled and expand **Loop inspection**. **Loop in/out** select source-clip times in seconds, with a minimum 0.02-second interval. The selection also limits distance-driven walking after leaving preview. **Full clip** restores the original range.
+
+**In-place preview** resets character movement and plays the selected interval at full authored pose weight, independently of arrow-key input. **Show start/end** pause at the exact source endpoints; **Clip time** scrubs and pauses, **Play loop** resumes, and **0.25x** selects slow playback. Turning preview off resets movement while retaining the selected interval. Loop range and preview cursor survive window/render-resource rebuilds; restarting the application or resetting the showcase restores defaults. No GLB or keyframe data is rewritten.
+
+The cyan left-foot and orange right-foot curves show calibrated sole proxies in rig X/height coordinates. Squares mark starts, rings mark ends and white dots mark the current source-clip cursor. The horizontal line is the Idle reference ground. Endpoint gaps and the lowest proxy height help identify a seam or ground penetration; they do not establish a support phase or verify a seamless full-body cycle. Curves are cached until the range changes.
+
+Run `--workbench-loop-test --frames 80 --capture-frame 79 --capture build/walk-loop.png` to exercise trimming, exact-end seeking, slow preview, wrapping, reset and renderer rebuild restoration with the inspector open. CPU authored-walk tests check endpoint poses against non-looping source samples, invalid ranges and preview-state restoration.
+
+### Draft contact calibration
+
+Expand **Character locomotion → Contact calibration**. With authored foot locking disabled, these diagnostic controls do not alter keyframes or geometry. Explicitly enabling authored foot locking uses the draft windows and ground reference for IK targets; the rendered floor itself is unchanged.
+
+- **Show draft labels** enables green support / orange swing timing labels and screen-space foot markers. They express the editable schedule, not detected collision. Labels are inactive during Idle and partial Idle/walk blends; in-place full-pose preview is the clearest inspection mode.
+- **L/R in/out** use normalized phase of the selected loop. Start is inclusive, end exclusive; start greater than end crosses the seam. Initial drafts are L `[0.62, 1) ∪ [0, 0.22)` and R `[0.12, 0.66)`, based on backward foot travel and alternation. They are not accepted contact annotations.
+- **Ground delta** shifts an analysis reference relative to the Idle shoe calibration. **Idle reference** restores zero; **Sampled minimum** places the reference at the lowest sampled shoe vertex in the loop. This lower-envelope choice is not a validated stance plane and can leave other frames above it.
+- The viewport panel shows the two schedules, current phase, sampled shoe clearance and source-cycle shoe-height curves. Cyan denotes left and orange right on the height graph; green/orange on the schedule denote support/swing. The white height line is the chosen reference. Screen-space rings mark current sampled lowest vertices and do not perform depth/occlusion or collision tests.
+
+Shoe-height samples use vertices with at least 99.9% weight under each Foot subtree, with morph weights and animated toe joints evaluated. CPU evaluation follows the current DQ or linear skinning mode, including rigid-matrix fallback. This is more informative than transporting a fixed Idle sole proxy with Foot alone, but it is still a selected vertex sample rather than a full collider. Source curves are cached by loop range and skinning mode.
+
+Contact windows, label state and reference offset survive character reset and renderer-resource rebuilds. Editing the loop range disables the labels so old timings cannot silently apply to a new interval. Restarting/resetting the showcase restores default drafts with labels disabled.
+
+Run `--workbench-contact-test --frames 80 --capture-frame 79 --capture build/walking-contact.png` for phase transitions, reference changes, stale-label invalidation and resource-rebuild restoration. `AuthoredWalkingTests` also covers cyclic half-open windows, calibration metadata not changing poses/history revisions, skinning-mode cache invalidation and shoe markers matching sampled minimum vertices.
+
+![Draft contact schedules, shoe heights and foot markers](images/walking-contact.png)
+
+
+### Authored foot locking (experimental)
+
+In Character locomotion, enable **Authored foot lock (draft)** and move with the arrow keys. It is disabled by default and uses the editable contact windows; enabling it also displays draft labels. In-place loop preview bypasses locking so source-animation inspection remains available. Enabling/re-enabling while paused requires resuming playback to acquire fresh anchors.
+
+At a support transition, the controller records a sampled shoe vertex's world anchor on the selected ground-reference plane. The selected vertex remains the same throughout that support interval; its changing toe/morph deformation is evaluated each frame. The authored Foot orientation and roll remain intact; this first version locks position, not orientation. Contact influence fades near the window boundaries, is rate-limited over simulation time, and blends to the authored trajectory instead of replacing it abruptly.
+
+Two-bone IK moves the ankle toward the weighted anchor while preserving bone lengths. Pelvis lowering is limited to 12% of leg length and bounded in speed. When the pelvis moves, the swing leg is also solved toward its original authored world-space ankle trajectory and orientation; source upper-body animation and toe-local motion remain intact. This is point anchoring, not a full sole collider: other shoe vertices may still cross the plane, and cloth has no collision.
+
+Readouts show influence, source/corrected anchor errors, ankle reach as a fraction of leg length, pelvis offset and target clamping. Markers show stored anchors while their influence is active. `clamp` means the requested ankle target was outside the two-bone annulus; the solver preserves bone lengths and reports residual error rather than stretching the skeleton. Error values refer to the selected shoe vertex, not every sole vertex.
+
+Character reset clears anchors while preserving the enabled option. Loop edits disable the option and labels. Ground/window/skinning edits invalidate anchors; switching gait modes disables authored locking. Snapshot restoration preserves the anchor, selected vertex, influence and pelvis state across renderer rebuilds. Toggle changes reset motion history. Disabling the option restores the authored pose at the same movement position and phase.
+
+The initial straight-line acceptance has been extended with the bounded replay route below, including stopping, turning and a half-speed segment. Terrain, collisions, arbitrary timing windows and unrestricted motion remain outside the acceptance scope. Poor windows or unreachable targets remain visible through the diagnostics.
+
+CPU checks run 600 straight/stop frames, verify fixed anchors, selected-vertex error, bone lengths, swing-target preservation, snapshots and settled history. The GPU run checks skinning against CPU vertices, motion reprojection, matching prepass/main depth and Ray Query hit/material references. Reproduce with:
+
+```powershell
+.\build\Release\VulkanRenderingLab.exe --workbench-foot-lock-test --frames 480 --capture-frame 240 --capture build/authored-foot-lock.png
+.\build\Release\VulkanRenderingLab.exe --workbench-foot-lock-gpu-test --width 1000 --height 640 --frames 150
+```
+
+
+In the default 600-frame straight/stop CPU fixture (ground offset zero, L support `[0.62,0.22)`, R `[0.12,0.66)`, reference speed 1.25), 168 left-foot and 138 right-foot frame samples reached full influence without clamping. Maximum source anchor distance was about 0.3092 model units; the maximum corrected distance among fully weighted, reachable samples was about 0.000064. These maxima are separate summaries, not a paired percentage improvement. The maximum pelvis lowering was about 0.0209 model units, below the configured cap. The fixture recorded no clamped targets; other windows, references or motion can still clamp.
+
+The contact inspector's cached height curves remain the uncorrected source cycle. Live clearances use the final corrected pose. The draft windows have not become validated contact detection merely because a selected vertex can be held. Foot orientation, full-sole contact, terrain and cloth remain outside this first version's lock constraints.
+
+![Authored point locking with source foot roll preserved](images/authored-foot-lock.png)
+
+
+### Starting, stopping and turning replay
+
+Use **Replay / IK on** and **Replay / IK off** in Character control to reset the actor, phase and camera and run the same **12.5 simulation-second** input sequence with the current loop/contact settings. The sequence is ready → forward → stop → left turn → reverse → short stop → half-speed turn → settle. IK does not change the actor path or heading. Time scale and pause affect simulation time; the route owns input until **Return to manual**. Finishing holds a settled pose rather than teleporting or restarting. The route clock and release state survive renderer rebuilds.
+
+Releasing movement input starts anchor release before the walk-to-Idle transition. Influence fades out at a bounded rate over 0.2 simulation seconds; walk-to-Idle blending is slower than walk entry. An anchor also fades between 10° and 25° of body-heading change from capture. At 25° it is blocked until that foot leaves its current support window, preventing repeated mid-stance re-anchoring. An unreachable target similarly blocks its anchor and releases it. Foot roll remains authored; this does not add a rigid foot-orientation constraint. Release reasons are per-anchor history and can remain visible after influence reaches zero. A blocked anchor has an orange release marker rather than a green draft-support marker.
+
+CPU acceptance compares the IK-on and IK-off paths, checks that blocked anchors only lose influence, restores a snapshot during release, and runs the route at 30/60/120 Hz. In the 60-Hz fixture, 123 fully weighted reachable foot samples had maximum anchor error about 0.000015 model units, with one turn-triggered and two stop-triggered releases and no clamped targets. Maximum knee-world rotation change was about 5.37° per frame. The maximum ankle-position step was about 0.108 model units in both the source baseline and corrected route; this is a coarse continuity guard, not a claim that the source animation or blends need no artistic refinement.
+
+```powershell
+.\build\Release\VulkanRenderingLab.exe --workbench-route-test --frames 800 --capture-frame 367 --capture build/locomotion-route.png
+.\build\Release\VulkanRenderingLab.exe --workbench-route-gpu-test --width 1000 --height 640 --frames 150
+```
+
+The first run covers the full route, settled history and a renderer rebuild during turning. The GPU-reference run simulates the prefix on the CPU to 4.25 seconds, then checks 150 rendered frames across the turn/reverse transition, including the heading-triggered release. It does not claim GPU reference coverage for every frame of the whole route. Both bounded runs fail if closed before completion. The ordinary workbench can replay the same route interactively without reference-readback overhead.
+
+![Repeatable route and turning release diagnostics](images/locomotion-route.png)
