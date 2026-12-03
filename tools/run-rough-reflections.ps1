@@ -6,7 +6,7 @@ if (!(Test-Path -LiteralPath $exe)) {
 }
 Push-Location $root
 try {
-    & $exe --rough-reflection-scene --animated-scene assets/models/character/character.glb --animation Hello --paused --ray-reflections on --ray-view 0 --yaw 0 @args
+    & $exe --rough-reflection-scene --animated-scene assets/models/character/final.glb --animation Hello --paused --ray-reflections on --ray-view 0 --yaw 0 @args
     if ($LASTEXITCODE -ne 0) { throw "Renderer exited with code $LASTEXITCODE" }
 } finally {
     Pop-Location

@@ -6,14 +6,14 @@ namespace {
 const std::array<ShowcasePreset,ShowcaseCount> Presets{{
     {"Animated mirrors",
      "One GPU-skinned character feeds raster rendering and dynamic ray-query mirrors. Each mirror keeps its own shading style.",
-     "assets/models/character/character.glb","Hello",true,false,false,0,20,14,{{
+     "assets/models/character/final.glb","walking",true,false,false,0,20,14,{{
          {"Mirror-specific shading","Compare PBR mirrors with Toon and cool/warm reflections. Watch the reflected character and the reflection inside the other mirror.","Stylized mirror shading is an artistic model, not physically based transport.",ShowcaseTechnique::MirrorStyles},
          {"Dynamic ray-query reflections","Pause or play the character, then toggle reflections. Both mirrors follow the same GPU-deformed geometry.","Bounded mirror paths and alpha-cutout approximations limit the reflected scene.",ShowcaseTechnique::Reflections},
          {"Contact shading with SSAO","Compare indirect contact shading near the feet and nearby surfaces. AO changes lighting rather than reflected geometry.","Screen-space AO only sees captured depth; off-screen occluders are unavailable.",ShowcaseTechnique::AmbientOcclusion}
      }}},
     {"Rough reflections",
      "BRDF-weighted ray queries and geometry-guided filtering reconstruct reflections across panels with increasing roughness.",
-     "assets/models/character/character.glb","Hello",true,true,false,0,0,14,{{
+     "assets/models/character/final.glb","Hello",true,true,false,0,0,14,{{
          {"Guided reflection filtering","Pause animation and compare raw reflection noise with the filtered result on rough panels.","Filtering trades noise for spatial detail; motion history uses conservative rejection and can lose fine detail.",ShowcaseTechnique::Denoising},
          {"Reflection sampling budget","Compare one sample with eight samples per pixel. Inspect rough surfaces and the GPU main/trace cost.","Changing sample count is a quality/cost tradeoff, not an equivalent-image optimization.",ShowcaseTechnique::SampleBudget},
          {"Indirect contact shading","Compare SSAO around visible surface contacts while keeping reflection sampling unchanged.","AO affects indirect diffuse lighting, not the rough-reflection estimator.",ShowcaseTechnique::AmbientOcclusion}
