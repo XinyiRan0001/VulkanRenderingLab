@@ -256,9 +256,9 @@ RigPose LegIK::SampleGait(float seconds,bool enabled){
     return pose;
 }
 
-void LegIK::SolveAuthored(RigPose& pose,glm::vec3 target,const glm::mat4& basis){
+void LegIK::SolveAuthored(RigPose& pose,glm::vec3 target,const glm::mat4& basis,const glm::vec3* pole){
     const auto hip=Position(pose,m_Hip),knee=Position(pose,m_Knee),ankle=Position(pose,m_Foot);
-    const auto solution=SolveTwoBoneIK(hip,knee,ankle,target,knee);
+    const auto solution=SolveTwoBoneIK(hip,knee,ankle,target,pole?*pole:knee);
     TransformSubtree(pose,m_Hip,Pivot(hip,Between(knee-hip,solution.knee-hip,knee-hip)));
     const auto movedKnee=Position(pose,m_Knee);
     TransformSubtree(pose,m_Knee,Pivot(movedKnee,Between(Position(pose,m_Foot)-movedKnee,solution.end-movedKnee,knee-hip)));

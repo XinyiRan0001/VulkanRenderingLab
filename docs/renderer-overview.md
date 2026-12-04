@@ -4,7 +4,7 @@ This document consolidates the renderer work completed around **BLAS/TLAS update
 
 ## System map
 
-The renderer combines C++17/Vulkan resource management with GPU skeletal deformation, raster PBR, HDR image-based lighting, dynamic ray-query reflections, screen-space AO and GPU-driven visibility. The workbench presents five curated scenes: animated stylized mirrors, rough reflections, GPU visibility, the reflection sampling lab and character locomotion. Existing command-line experiments remain available separately.
+The renderer combines C++17/Vulkan resource management with GPU skeletal deformation, raster PBR, HDR image-based lighting, dynamic ray-query reflections, screen-space AO and GPU-driven visibility. The workbench presents six curated scenes: animated stylized mirrors, rough reflections, GPU visibility, the reflection sampling lab, character locomotion and shared-scene stair/platform locomotion. Existing command-line experiments remain available separately.
 
 The animated reflection path follows:
 
@@ -140,7 +140,7 @@ The workbench adds Raw/Filtered × 1/8-sample presets, a pinned Hello reference 
 
 ## Portfolio workbench and GPU visibility
 
-The zero-argument entry point now opens a Dear ImGui rendering workbench. Five scene presets and fifteen guided observations explain what to inspect, provide baseline/technique controls, and state limitations. Reset showcase restores scene parameters, camera, animation, guide progress and profiler history. Scene catalog, controller, UI and automated scenarios are separate modules under `src/Workbench/`.
+The zero-argument entry point now opens a Dear ImGui rendering workbench. Six scene presets and eighteen guided observations explain what to inspect, provide baseline/technique controls, and state limitations. Reset showcase restores scene parameters, camera, animation, guide progress and profiler history. Scene catalog, controller, UI and automated scenarios are separate modules under `src/Workbench/`.
 
 The [reflection sampling lab](reflection-lab-workbench.md) adds fixed/spatial/temporal budget policies, stationary/continuous/visibility-step motion and sample-count/temporal-variation/color-rejection views. Its profiler labels the reported frame's configuration and waits for matching data after changes. Statistics use temporal luminance moments with current ideal-hit validation; the geometric experiment remains limited to one translated rigid object and a planar receiver. [Measured quality and cost](reflection-temporal-variance.md) are mixed, so fixed 2-spp sampling is the lab baseline. This does not provide general skinned reflected-object history tracking.
 

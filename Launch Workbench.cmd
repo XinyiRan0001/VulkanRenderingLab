@@ -6,5 +6,7 @@ if not exist "build\Release\VulkanRenderingLab.exe" (
     pause
     exit /b 1
 )
-"build\Release\VulkanRenderingLab.exe" --workbench
-if errorlevel 1 pause
+"build\Release\VulkanRenderingLab.exe" --workbench %*
+set "launchExit=%errorlevel%"
+if not "%launchExit%"=="0" pause
+exit /b %launchExit%

@@ -30,6 +30,7 @@ int main() {
             Check(!preset.roughReflections || preset.rayQuery,"rough reflections require the ray scene");
         }
         Check(std::abs(GetShowcase(4).walkLoopStart-10.f/24.f)<1e-6f && GetShowcase(4).walkLoopEnd==1.875f,"character showcase lost pose-matched cycle");
+        Check(GetShowcase(5).asset[0] && GetShowcase(5).walkLoopEnd==1.875f,"stairs showcase lost character/cycle");
         SelectShowcase(state,4);
         state.legIk=false;state.skeleton=true;
         RequestShowcaseReset(state);SelectShowcase(state,state.requestedScene);

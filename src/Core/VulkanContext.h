@@ -70,7 +70,7 @@ class FinalTaa;
 class VulkanContext
 {
 public:
-    explicit VulkanContext(Window& window, const std::string& scenePath = "", uint32_t stressCount = 0, bool verifyCulling = false, bool occlusionScene = false, bool mixedScene = false, bool verifyPrepass = false, bool halfAo=false, bool aoMotionScene=false, const std::string& animatedPath="", bool rayScene=false, bool verifyRay=false, bool roughRayScene=false, const std::string& legIkSide="", bool splitRayBlas=false, bool deviceLocalRayTriangles=false, bool deviceLocalSkinningOutput=false, bool deviceLocalSkinningInput=false, bool deviceLocalSkinningDelta=false, bool reflectionMotionScene=false);
+    explicit VulkanContext(Window& window, const std::string& scenePath = "", uint32_t stressCount = 0, bool verifyCulling = false, bool occlusionScene = false, bool mixedScene = false, bool verifyPrepass = false, bool halfAo=false, bool aoMotionScene=false, const std::string& animatedPath="", bool rayScene=false, bool verifyRay=false, bool roughRayScene=false, const std::string& legIkSide="", bool splitRayBlas=false, bool deviceLocalRayTriangles=false, bool deviceLocalSkinningOutput=false, bool deviceLocalSkinningInput=false, bool deviceLocalSkinningDelta=false, bool reflectionMotionScene=false,bool stairsScene=false,bool verifySkinningOnly=false);
     ~VulkanContext();
     void UpdateUniformBuffer();
     void ConfigurePrepass(int mode,float range=10.f);
@@ -86,10 +86,22 @@ public:
     void ResetCharacterControl();
     void SetAuthoredWalking(bool enabled);
     void SetWalkReferenceSpeed(float speed);
+    void FitWalkStride();
     void SetWalkLoopRange(float start,float end);
     void SetWalkLoopPreview(bool enabled);
+    void StartWalkSourcePreview();
     void SeekWalkLoop(float time);
     void SetAuthoredFootLock(bool enabled);
+    void SetPhaseStopping(bool enabled);
+    void SetGatherFeet(bool enabled);
+    void SetStopCorrectionLimits(float ankle,float degrees);
+    void StartStairCourse(bool ik=true);
+    void StartManualStairCourse(bool ik=true);
+    void StartContinuousStairCourse(bool ik=true);
+    void SeekStairCourse(float seconds);
+    void SetStairToeOff(bool enabled);
+    void SetStairInspectionView(bool side);
+    void SetMotionReviewView(bool stairs,int view=0,bool navigation=false);
     void StartCharacterRoute(bool footLock,double startTime=0);
     void StopCharacterRoute();
     void SetContactGround(float offset);
@@ -168,7 +180,7 @@ private:
     std::unique_ptr<LegIK> m_LegIk;
     std::unique_ptr<CharacterLocomotion> m_CharacterControl;
     glm::vec3 m_ControlTestInput{};
-    bool m_ControlTestOverride=false,m_ControlDebug=false;
+    bool m_ControlTestOverride=false,m_ControlDebug=false,m_FixedMotionReview=false;
     PoseControls m_PoseControls;
     void ApplyPosture();
     std::unique_ptr<FrustumDebug> m_LegIkOverlay;

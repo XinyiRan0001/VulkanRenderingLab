@@ -1,5 +1,6 @@
 #include "../Workbench/Workbench.h"
 #include "CharacterLocomotion.h"
+#include "StairCourseMesh.h"
 #include "LegIK.h"
 #include "RoughReflectionFilter.h"
 #include "VulkanContext.h"
@@ -68,7 +69,7 @@ const char* LightingViewName(int mode) {
 }
 }
 
-VulkanContext::VulkanContext(Window& window, const std::string& scenePath, uint32_t stressCount, bool verifyCulling, bool occlusionScene, bool mixedScene, bool verifyPrepass, bool halfAo, bool aoMotionScene, const std::string& animatedPath, bool rayScene, bool verifyRay, bool roughRayScene, const std::string& legIkSide, bool splitRayBlas, bool deviceLocalRayTriangles, bool deviceLocalSkinningOutput, bool deviceLocalSkinningInput, bool deviceLocalSkinningDelta, bool reflectionMotionScene)
+VulkanContext::VulkanContext(Window& window, const std::string& scenePath, uint32_t stressCount, bool verifyCulling, bool occlusionScene, bool mixedScene, bool verifyPrepass, bool halfAo, bool aoMotionScene, const std::string& animatedPath, bool rayScene, bool verifyRay, bool roughRayScene, const std::string& legIkSide, bool splitRayBlas, bool deviceLocalRayTriangles, bool deviceLocalSkinningOutput, bool deviceLocalSkinningInput, bool deviceLocalSkinningDelta, bool reflectionMotionScene,bool stairsScene,bool verifySkinningOnly)
     : m_Window(window)
 {
     // =========================================================
@@ -263,7 +264,7 @@ m_GraphicsPipeline =
                 m_CharacterPlacement=characterPlacement;
             }
             combinedMesh=GpuSkinning::BuildMesh(*m_AnimationRig,GLTFLoader::Load(animatedPath,true),!rayScene,characterPlacement);
-            if(rayScene){auto room=CreateRayQueryScene(true, roughRayScene);uint32_t vertexBase=uint32_t(combinedMesh.vertices.size()),indexBase=uint32_t(combinedMesh.indices.size());int materialBase=int(combinedMesh.materials.size());combinedMesh.vertices.insert(combinedMesh.vertices.end(),room.vertices.begin(),room.vertices.end());for(auto index:room.indices)combinedMesh.indices.push_back(index+vertexBase);for(auto sub:room.subMeshes){sub.firstIndex+=indexBase;sub.materialId+=materialBase;combinedMesh.subMeshes.push_back(sub);}combinedMesh.materials.insert(combinedMesh.materials.end(),room.materials.begin(),room.materials.end());}
+            if(rayScene){auto room=stairsScene?CreateStairCourseMesh(characterPlacement,m_LegIk->GroundHeight()):CreateRayQueryScene(true, roughRayScene,false,legIkSide=="control");uint32_t vertexBase=uint32_t(combinedMesh.vertices.size()),indexBase=uint32_t(combinedMesh.indices.size());int materialBase=int(combinedMesh.materials.size());combinedMesh.vertices.insert(combinedMesh.vertices.end(),room.vertices.begin(),room.vertices.end());for(auto index:room.indices)combinedMesh.indices.push_back(index+vertexBase);for(auto sub:room.subMeshes){sub.firstIndex+=indexBase;sub.materialId+=materialBase;combinedMesh.subMeshes.push_back(sub);}combinedMesh.materials.insert(combinedMesh.materials.end(),room.materials.begin(),room.materials.end());}
         }
         else combinedMesh = rayScene?CreateRayQueryScene(false, roughRayScene, reflectionMotionScene):aoMotionScene ? CreateAoMotionScene() : GLTFLoader::Load(scenePath);
     } else {
@@ -1105,7 +1106,7 @@ m_GraphicsPipeline =
             << " type=" << m_VertexBuffer->GetMemoryTypeIndex() << " heap=" << type.heapIndex
             << " flags=" << type.propertyFlags << " bytes=" << vertexBufferSize << '\n';
         m_Skinning = std::make_unique<GpuSkinning>(*m_PhysicalDevice, *m_LogicalDevice, *m_AnimationRig,
-            combinedMesh, *m_VertexBuffer, verifyPrepass, characterPlacement, localSkinningOutput, deviceLocalSkinningInput, deviceLocalSkinningDelta);
+            combinedMesh, *m_VertexBuffer, verifyPrepass || verifySkinningOnly, characterPlacement, localSkinningOutput, deviceLocalSkinningInput, deviceLocalSkinningDelta);
     }
     if (m_Reflections) {
         uint32_t dynamicVertices = 0;
@@ -3690,7 +3691,7 @@ void VulkanContext::UpdateUniformBuffer()
     // Orbit camera
     // =========================================================
 
-    glm::vec3 cameraTarget = m_CameraTarget+(m_CharacterControl?glm::vec3(ubo.model*m_CharacterPlacement*glm::vec4(m_CharacterControl->Current().position,0)):glm::vec3(0));
+    glm::vec3 cameraTarget = m_CameraTarget+(m_CharacterControl && !m_FixedMotionReview?glm::vec3(ubo.model*m_CharacterPlacement*glm::vec4(m_CharacterControl->Current().position,0)):glm::vec3(0));
 
     if(m_CharacterControl && m_PoseControls.visible){
         int w,h;glfwGetWindowSize(m_Window.GetHandle(),&w,&h);
@@ -3977,6 +3978,19 @@ void VulkanContext::UpdateUniformBuffer()
             if(m_VerifyLegIk)std::cout<<"[Skeleton Overlay] joints="<<joints<<" segments="<<segments<<" vertices="<<lines.size()<<std::endl;
         }
         if(m_CharacterControl && (!m_ControlDebug || m_CharacterControl->Current().authored))lines.clear();
+        if(m_CharacterControl && (m_CharacterControl->Current().stairs || m_FixedMotionReview) && m_ControlDebug){
+            // Only the actual pelvis/leg chains, visible through clothing.
+            // Avoid unrelated hair/skirt joints and stale flat-ground markers.
+            lines.clear();const auto& pose=m_CharacterControl->Pose();
+            const auto pelvis=glm::vec3(pose.world[m_LegIk->Pelvis()][3]);
+            for(size_t side=0;side<2;++side){
+                const auto& leg=m_LegIk->Leg(side);
+                const auto hip=glm::vec3(pose.world[leg.Hip()][3]),knee=glm::vec3(pose.world[leg.Knee()][3]),ankle=glm::vec3(pose.world[leg.Foot()][3]);
+                const auto contact=m_CharacterControl->Current().stairs?m_CharacterControl->Stairs().forefootTarget[side]:leg.ContactPosition();
+                lines.insert(lines.end(),{pelvis,hip,hip,knee,knee,ankle,ankle,contact});
+                for(auto point:{hip,knee,ankle,contact})for(auto axis:{glm::vec3(.025f,0,0),glm::vec3(0,.025f,0),glm::vec3(0,0,.025f)}){lines.push_back(point-axis);lines.push_back(point+axis);}
+            }
+        }
         m_LegIkOverlay->UpdateLines(ubo.proj*ubo.view*ubo.model*m_CharacterPlacement,lines);
     }
     // Uniform updates and readback happen only after the preceding render fence.
@@ -4142,6 +4156,7 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     // Snapshot CPU state only. No Vulkan handle crosses the old device's lifetime.
     auto fields=std::make_tuple(
         std::make_pair(&VulkanContext::m_CameraTarget,m_CameraTarget),
+        std::make_pair(&VulkanContext::m_FixedMotionReview,m_FixedMotionReview),
         std::make_pair(&VulkanContext::m_MaterialView,m_MaterialView),
         std::make_pair(&VulkanContext::m_LightingView,m_LightingView),
         std::make_pair(&VulkanContext::m_EnvironmentRotation,m_EnvironmentRotation),
@@ -4358,6 +4373,36 @@ void VulkanContext::SetAuthoredWalking(bool enabled){
     if(!m_CharacterControl)return;
     m_CharacterControl->SetAuthoredWalking(enabled);m_AnimationControls.discontinuity=true;
 }
+void VulkanContext::StartStairCourse(bool ik){if(m_CharacterControl){m_CharacterControl->StartStairs(ik);m_AnimationControls.playing=true;m_AnimationControls.discontinuity=true;ResetWorkbenchCamera();}}
+void VulkanContext::StartManualStairCourse(bool ik){if(m_CharacterControl){m_CharacterControl->StartManualStairs(ik);m_AnimationControls.playing=true;m_AnimationControls.discontinuity=true;ResetWorkbenchCamera();}}
+void VulkanContext::StartContinuousStairCourse(bool ik){if(m_CharacterControl){m_CharacterControl->StartContinuousStairs(ik);m_AnimationControls.playing=true;m_AnimationControls.discontinuity=true;ResetWorkbenchCamera();}}
+void VulkanContext::SetStairToeOff(bool enabled){
+    if(!m_CharacterControl)return;
+    m_CharacterControl->SetStairToeOff(enabled);m_AnimationControls.playing=false;m_AnimationControls.discontinuity=true;
+}
+void VulkanContext::SeekStairCourse(float seconds){
+    if(!m_CharacterControl)return;
+    m_CharacterControl->SeekStairs(seconds);
+    if(m_WorkbenchState && m_WorkbenchState->scene==5)m_WorkbenchState->stairInspectStep=std::clamp(int(std::max(0.f,seconds-StairCourse::Delay)/StairCourse::StepSeconds),0,StairCourse::Count);
+    m_AnimationControls.playing=false;m_AnimationControls.discontinuity=true;
+}
+void VulkanContext::SetMotionReviewView(bool stairs,int view,bool navigation){
+    if(!m_CharacterControl)return;
+    const bool continuous=stairs && m_CharacterControl->Current().stairTravel.enabled;
+    const auto target=glm::vec3(m_CharacterPlacement*glm::vec4(navigation?1.5f:continuous?1.5f:stairs?.95f:m_CharacterControl->Current().sourcePreview?0.f:2.6f,1.2f,0,1));
+    const float yaw=glm::radians(view==1?180.f:view==2?45.f:-90.f),pitch=glm::radians(navigation?30.f:view==0?5.f:view==2?25.f:12.f),distance=navigation?18.f:continuous?11.5f:stairs?6.5f:7.2f;
+    if(m_FixedMotionReview && m_CameraYaw==yaw && m_CameraPitch==pitch && m_CameraDistance==distance && m_CameraTarget==target && m_ControlDebug)return;
+    m_FixedMotionReview=true;m_CameraYaw=yaw;m_CameraPitch=pitch;m_CameraDistance=distance;m_CameraTarget=target;
+    m_ControlDebug=true;ResetMotionHistory();
+}
+void VulkanContext::SetStairInspectionView(bool side){
+    m_FixedMotionReview=false;
+    if(!m_CharacterControl || (!m_CharacterControl->Current().stairs && !m_CharacterControl->Current().stairTravel.enabled))return;
+    const bool continuous=m_CharacterControl->Current().stairTravel.enabled;
+    if(side){m_CameraYaw=glm::radians(-90.f);m_CameraPitch=glm::radians(5.f);m_CameraDistance=continuous?11.5f:5.8f;m_CameraTarget={continuous?1.5f:0,1.1f,0};}
+    else{m_CameraTarget={0,.55f,0};ResetWorkbenchCamera();}
+    ResetMotionHistory();
+}
 void VulkanContext::StartCharacterRoute(bool footLock,double startTime){
     if(!m_CharacterControl)return;
     if(!std::isfinite(startTime) || startTime<0 || startTime>CharacterLocomotion::RouteDuration)throw std::runtime_error("Invalid replay warmup time");
@@ -4370,6 +4415,9 @@ void VulkanContext::StopCharacterRoute(){
 void VulkanContext::SetAuthoredFootLock(bool enabled){
     if(m_CharacterControl){m_CharacterControl->SetAuthoredFootLock(enabled);m_AnimationControls.discontinuity=true;}
 }
+void VulkanContext::SetPhaseStopping(bool enabled){if(m_CharacterControl){m_CharacterControl->SetPhaseStopping(enabled);m_AnimationControls.discontinuity=true;}}
+void VulkanContext::SetGatherFeet(bool enabled){if(m_CharacterControl){m_CharacterControl->SetGatherFeet(enabled);m_AnimationControls.discontinuity=true;}}
+void VulkanContext::SetStopCorrectionLimits(float ankle,float degrees){if(m_CharacterControl){m_CharacterControl->SetStopCorrectionLimits(ankle,degrees);m_AnimationControls.discontinuity=true;}}
 void VulkanContext::SetContactGround(float offset){if(m_CharacterControl){m_CharacterControl->SetContactGround(offset);if(m_CharacterControl->Current().authoredFootLock)m_AnimationControls.discontinuity=true;}}
 void VulkanContext::SetContactWindow(size_t side,float start,float end){if(m_CharacterControl){m_CharacterControl->SetContactWindow(side,start,end);if(m_CharacterControl->Current().authoredFootLock)m_AnimationControls.discontinuity=true;}}
 void VulkanContext::SetContactLabels(bool enabled){if(m_CharacterControl){const bool locking=m_CharacterControl->Current().authoredFootLock;m_CharacterControl->SetContactLabels(enabled);if(locking && !enabled)m_AnimationControls.discontinuity=true;}}
@@ -4393,10 +4441,17 @@ void VulkanContext::SetWalkLoopPreview(bool enabled){
     if(!m_CharacterControl)return;
     m_CharacterControl->SetLoopPreview(enabled);m_AnimationControls.discontinuity=true;
 }
+void VulkanContext::StartWalkSourcePreview(){
+    if(!m_CharacterControl)return;
+    m_CharacterControl->StartSourcePreview();m_AnimationControls.playing=true;m_AnimationControls.speed=1;m_AnimationControls.discontinuity=true;
+    SetDualQuaternionSkinning(false);
+    ResetWorkbenchCamera();
+}
 void VulkanContext::SeekWalkLoop(float time){
     if(!m_CharacterControl)return;
     m_AnimationControls.playing=false;m_CharacterControl->SeekWalk(time);m_AnimationControls.discontinuity=true;
 }
+void VulkanContext::FitWalkStride(){if(m_CharacterControl)m_CharacterControl->CalibrateWalkStride();}
 void VulkanContext::SetWalkReferenceSpeed(float speed){
     if(m_CharacterControl)m_CharacterControl->SetReferenceSpeed(speed);
 }
@@ -4423,7 +4478,7 @@ void VulkanContext::AdvanceAnimation(double seconds){
         const float vertical=float(glfwGetKey(window,GLFW_KEY_UP)==GLFW_PRESS)-float(glfwGetKey(window,GLFW_KEY_DOWN)==GLFW_PRESS);
         const glm::vec3 forward(-std::sin(m_CameraYaw),0,-std::cos(m_CameraYaw));
         const auto right=glm::cross(forward,glm::vec3(0,1,0));
-        direction=glm::inverse(glm::mat3(m_CharacterPlacement))*(forward*vertical+right*horizontal);
+        direction=(m_CharacterControl->Current().manualStairs && !m_CharacterControl->Current().stairTravel.enabled)?glm::vec3(vertical,0,horizontal):glm::inverse(glm::mat3(m_CharacterPlacement))*(forward*vertical+right*horizontal);
     }
     m_CharacterControl->Update(float(seconds*m_AnimationControls.speed),direction,m_LegIkEnabled);
 }
@@ -4523,22 +4578,26 @@ void VulkanContext::EnableWorkbench(std::shared_ptr<WorkbenchState> state) {
     m_WorkbenchState=std::move(state);
     m_AnimationControls.visible=false;
     m_PoseControls.visible=false;
-    if(m_CharacterControl && m_WorkbenchState->scene==4){
+    if(m_CharacterControl && m_WorkbenchState->scene>=4){
         SetAuthoredWalking(m_WorkbenchState->authoredWalk);
         if(m_WorkbenchState->authoredWalk){
-            const auto& preset=GetShowcase(4);SetWalkLoopRange(preset.walkLoopStart,preset.walkLoopEnd);
+            const auto& preset=GetShowcase(m_WorkbenchState->scene);SetWalkLoopRange(preset.walkLoopStart,preset.walkLoopEnd);
+            if(m_WorkbenchState->scene==4){SetAuthoredFootLock(false);SetPhaseStopping(true);SetDualQuaternionSkinning(false);}
         }
     }
+    if(m_CharacterControl && m_WorkbenchState->scene==5)StartContinuousStairCourse(m_WorkbenchState->stairIK);
     m_Workbench=std::make_unique<Workbench>(m_Window.GetHandle(),m_Instance,*m_PhysicalDevice,
         *m_LogicalDevice,*m_Swapchain,m_WorkbenchState);
     m_Renderer->SetWorkbench(m_Workbench.get());
     m_Renderer->SetQuiet(true);
 }
 void VulkanContext::ResetWorkbenchCamera() {
+    if(m_FixedMotionReview)return;
     const auto& preset=GetShowcase(m_WorkbenchState?m_WorkbenchState->scene:0);
     m_CameraYaw=glm::radians(preset.yaw);
     m_CameraPitch=glm::radians(preset.pitch);
     m_CameraDistance=m_DefaultCameraDistance;
+    if(m_CharacterControl && m_CharacterControl->Current().stairTravel.enabled){m_CameraTarget=glm::vec3(m_CharacterPlacement*glm::vec4(1.5f,1.2f,0,1));m_CameraDistance=11.5f;}
     ResetMotionHistory();
     m_IsDragging=false;
 }

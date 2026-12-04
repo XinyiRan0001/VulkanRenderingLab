@@ -1,6 +1,7 @@
 #include "Workbench.h"
 #include "../Core/VulkanContext.h"
 #include "../Core/CharacterLocomotion.h"
+#include "../Core/StairCourse.h"
 #include "../Core/PhysicalDevice.h"
 #include "../Core/LogicalDevice.h"
 #include "../Core/Swapchain.h"
@@ -187,12 +188,12 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
 
     Panel("Inspector", {w-right,top}, {right,h-top});
     Label("RENDER SETTINGS"); ImGui::TextWrapped("%s",SceneName(state.scene)); ImGui::Separator();
-    if (ImGui::CollapsingHeader("Lighting & shadows", (state.scene==2 || state.scene==3 || state.scene==4)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Lighting & shadows", (state.scene==2 || state.scene==3 || state.scene>=4)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##shadows", &state.shadow, "No shadows\0Hard shadows\0PCF shadows\0PCSS shadows\0"))
             context.SetWorkbenchShadow(state.shadow);
     }
-    if (state.scene!=2 && ImGui::CollapsingHeader("Ray-query reflections",state.scene==4?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (state.scene!=2 && state.scene!=5 && ImGui::CollapsingHeader("Ray-query reflections",state.scene==4?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         if (state.scene!=3 && ImGui::Checkbox("Reflections",&state.reflections)) context.SetRayReflections(state.reflections);
         if(state.scene==3)DrawReflectionLab(context,state);
         else if (state.scene==0 || state.scene==4) {
@@ -300,7 +301,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             ImGui::TextWrapped("Cyan: projected bound. Colored region: cells used by the Hi-Z query. Purple: depth padding.");
         }
     }
-    if (ImGui::CollapsingHeader("Ambient occlusion",(state.scene==2 || state.scene==3 || state.scene==4)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Ambient occlusion",(state.scene==2 || state.scene==3 || state.scene>=4)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         if (ImGui::Checkbox("SSAO composition",&state.ao)) { state.view=0; context.ConfigurePrepass(state.ao?7:0,10.f); }
         if (ImGui::Checkbox("Temporal accumulation",&state.temporalAo)) context.SetTemporalAo(state.temporalAo);
         if (ImGui::Checkbox("Half resolution",&state.halfAo)) context.SetHalfAo(state.halfAo);
@@ -316,31 +317,134 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         }
         ImGui::TextWrapped("Diagnostic views replace final shading.");
     }
+    if(state.scene==5){
+        if(const auto* c=context.CharacterController()){
+            ImGui::SeparatorText("Stair control");
+            if(ImGui::Button("Walk + stairs"))context.StartContinuousStairCourse(state.stairIK);
+            if(ImGui::Button("Manual up / down"))context.StartManualStairCourse(state.stairIK);
+            const bool continuous=c->Current().stairTravel.enabled;
+            const bool manual=c->Current().manualStairs || continuous;
+            if(continuous){ImGui::Text("%s",CharacterLocomotion::StairTravelName(c->Current().stairTravel.stage));ImGui::TextWrapped("Arrow keys move relative to the camera. Walk freely on the ground and top platform. Approach either stair entrance straight on to climb or descend. Edges block walking; on the treads movement follows the staircase.");if(c->Current().stairTravel.blocked)ImGui::TextWrapped(c->Current().stairTravel.platform?"Platform edge blocked. Turn back or face the stair opening to descend.":"Stair side blocked. Go around or approach the bottom corridor.");}
+            if(manual){const auto& s=c->Current().stairControl;
+                if(!continuous)ImGui::TextWrapped("Up: walk forward. Down: walk backward. At the top, hold Left/Right to turn in planted-foot steps; Up then descends facing downstairs.");
+                if(c->Current().manualStairs)ImGui::Text("Tread L %d / R %d | %s",s.levels[0],s.levels[1],s.active?(s.kind==2?"Turning":s.kind==1?"Landing placement":s.kind==3?"Floor transition":s.direction>0?"Stepping up":"Stepping down"):"Standing");
+                else ImGui::Text("Ground speed %.2f",c->Current().speed);
+                ImGui::Text("Facing %.0f deg",glm::degrees(continuous && !c->Current().manualStairs?c->Current().yaw:s.heading));
+                const auto& contacts=c->Stairs();
+                ImGui::Text("Tread gap L %.3f / R %.3f",contacts.supportGap[0],contacts.supportGap[1]);
+                ImGui::TextWrapped("Gap is distance to the selected tread; the swinging shoe is expected to be airborne before landing.");
+                ImGui::TextWrapped("Release completes the current step / turn sector. Stair travel resumes at 0 or 180 degrees. Space pauses. Stair turning is limited to the top landing.");
+            }
+            ImGui::TextWrapped("%d treads, rise %.2f / run %.2f model units. Forward knee poles and support transfer.",StairCourse::Count,StairCourse::Rise,StairCourse::Run);
+            if(ImGui::Button("Replay / IK on")){state.stairIK=true;context.StartStairCourse(true);}
+            if(ImGui::Button("Replay / IK off")){state.stairIK=false;context.StartStairCourse(false);}
+            if(auto* playback=context.Playback()){if(ImGui::Button(playback->playing?"Pause stairs":"Resume stairs"))playback->playing=!playback->playing;}
+            bool toeOff=c->Current().stairToeOff;
+            ImGui::BeginDisabled(manual);
+            if(ImGui::Checkbox("Forefoot pivot / heel rise",&toeOff))context.SetStairToeOff(toeOff);
+            ImGui::EndDisabled();
+            if(ImGui::Button("Side view")){context.SetStairInspectionView(true);state.skeleton=true;context.SetSkeletonDebug(true);}
+            ImGui::SameLine();if(ImGui::Button("Overview"))context.SetStairInspectionView(false);
+            if(ImGui::Checkbox("Leg bones through mesh",&state.skeleton))context.SetSkeletonDebug(state.skeleton);
+            if(auto* playback=context.Playback()){
+                float speed=float(playback->speed);ImGui::SetNextItemWidth(-1);
+                if(ImGui::SliderFloat("##stair-rate",&speed,.1f,1.f,"Playback %.2fx"))playback->speed=speed;
+            }
+            float time=c->Current().stairTime;ImGui::SetNextItemWidth(-1);
+            ImGui::BeginDisabled(manual);
+            if(ImGui::SliderFloat("##stair-time",&time,0,StairCourse::Duration,"%.3f s"))context.SeekStairCourse(time);
+            if(ImGui::Button("< 1/60 s"))context.SeekStairCourse(std::max(0.f,c->Current().stairTime-1.f/60));
+            ImGui::SameLine();if(ImGui::Button("1/60 s >"))context.SeekStairCourse(std::min(StairCourse::Duration,c->Current().stairTime+1.f/60));
+            ImGui::TextWrapped("%s",StairCourse::StageName(c->Current().stairTime));
+            const int active=std::min(StairCourse::Count,int(std::max(0.f,c->Current().stairTime-StairCourse::Delay)/StairCourse::StepSeconds));
+            if(StairCourse::Stage(c->Current().stairTime)==StairCourse::Phase::Lift || StairCourse::Stage(c->Current().stairTime)==StairCourse::Phase::Advance || StairCourse::Stage(c->Current().stairTime)==StairCourse::Phase::Land)
+                ImGui::Text("Swing %s | support %s",active%2==0?"L":"R",active%2==0?"R":"L");
+            ImGui::Text("Knee flex L %.1f / R %.1f deg",c->Stairs().kneeFlex[0],c->Stairs().kneeFlex[1]);
+            ImGui::Text("Heel roll L %.1f / R %.1f deg",c->Stairs().heelRoll[0],c->Stairs().heelRoll[1]);
+            ImGui::Text("Heel height L %.3f / R %.3f",c->Stairs().heelClearance[0],c->Stairs().heelClearance[1]);
+            ImGui::Text("Forefoot error L %.5f / R %.5f",c->Stairs().pivotError[0],c->Stairs().pivotError[1]);
+            ImGui::SetNextItemWidth(-1);ImGui::SliderInt("##stair-step",&state.stairInspectStep,0,StairCourse::Count,"Foot move %d (0-4)");
+            auto mark=[&](const char* label,float phase){if(ImGui::Button(label))context.SeekStairCourse(StairCourse::Delay+(state.stairInspectStep+phase)*StairCourse::StepSeconds);};
+            mark("Lift",.08f);ImGui::SameLine();mark("Land",.65f);ImGui::SameLine();mark("Transfer",.86f);ImGui::SameLine();mark("Push off",.98f);
+            ImGui::TextWrapped("Seek/frame-step pauses playback. Markers describe planned contact, not measured force.");
+            ImGui::EndDisabled();
+            ImGui::Text("Shoe clearance L %.4f R %.4f",c->Stairs().clearance[0],c->Stairs().clearance[1]);
+            ImGui::TextWrapped("Fixed treads and a top turn landing. Manual ascent, landing turn and forward/backward descent; no mid-stair turning, navigation or cloth collision. Replay retains the scripted ascent.");
+        }
+    }
     if(state.scene==4){
         if(ImGui::CollapsingHeader("Character control",ImGuiTreeNodeFlags_DefaultOpen)){
-            ImGui::TextWrapped("Arrow keys: move and turn. Space: pause. Flat ground only.");
+            ImGui::TextWrapped("Movement mode: arrow keys move/turn. Space pauses playback. Flat ground only.");
             if(ImGui::Checkbox("Authored walking",&state.authoredWalk))context.SetAuthoredWalking(state.authoredWalk);
             ImGui::TextWrapped("Changing mode resets the character.");
             if(state.authoredWalk){
-                ImGui::TextWrapped("Idle / walking blend. Optional contact IK uses draft timing.");
+                ImGui::TextWrapped("Interactive locomotion uses authored walking as its base. Procedural adaptation is optional.");
                 if(const auto* control=context.CharacterController()){
                     const auto& current=control->Current();
-                    if(ImGui::Button("Replay / IK on"))context.StartCharacterRoute(true);
-                    ImGui::SameLine();if(ImGui::Button("Replay / IK off"))context.StartCharacterRoute(false);
+                    if(ImGui::Button("Control locomotion")){
+                        const auto& preset=GetShowcase(4);context.SetWalkLoopRange(preset.walkLoopStart,preset.walkLoopEnd);context.SetWalkLoopPreview(false);context.ResetCharacterControl();
+                        context.SetDualQuaternionSkinning(false);
+                        context.SetPhaseStopping(true);
+                        if(auto* p=context.Playback()){p->playing=true;p->speed=1;}
+                    }
+                    ImGui::SameLine();
+                    if(ImGui::Button("Original full clip")){context.StartWalkSourcePreview();state.loopInspector=false;state.contactInspector=false;}
+                    if(current.sourcePreview){
+                        ImGui::TextWrapped("Original walking clip at 1x. No Idle blend, IK, foot planning or stance replacement. Holds the last pose; click Original full clip to restart.");
+                        float time=current.walkTime;ImGui::SetNextItemWidth(-1);
+                        if(ImGui::SliderFloat("##source-time",&time,0,control->WalkDuration(),"Original time %.3f s"))context.SeekWalkLoop(time);
+                    }else if(!current.authoredFootLock)ImGui::TextWrapped("Walking phase follows travel. Phase stopping finishes the authored step, brakes movement and retains the landing stance.");
+                    auto replay=[&](bool adapted){const auto& preset=GetShowcase(4);context.SetWalkLoopRange(preset.walkLoopStart,preset.walkLoopEnd);context.StartCharacterRoute(adapted);};
+                    if(ImGui::Button("Replay authored"))replay(false);
+                    ImGui::SameLine();if(ImGui::Button("Replay adapted"))replay(true);
+                    if(auto* p=context.Playback()){
+                        bool dual=p->dual;if(ImGui::Checkbox("Dual-quaternion skinning",&dual))context.SetDualQuaternionSkinning(dual);
+                        ImGui::TextWrapped(dual?"Dual quaternion changes skin deformation; animation keys stay unchanged.":"Linear skinning: standard glTF deformation baseline.");
+                    }
                     if(current.routeMode){
-                        ImGui::Text("Route %.2f / %.1f s",current.routeTime,CharacterLocomotion::RouteDuration);
+                        ImGui::Text("Replay %.2f / %.2f s",current.routeTime,CharacterLocomotion::RouteDuration);
                         ImGui::TextUnformatted(CharacterLocomotion::RouteStage(current.routeTime));
                         ImGui::TextWrapped("Replay controls input. Return to manual for arrow keys.");
                         if(ImGui::Button("Return to manual"))context.StopCharacterRoute();
                     }
                     bool locking=current.authoredFootLock;
-                    if(ImGui::Checkbox("Authored foot lock (draft)",&locking))context.SetAuthoredFootLock(locking);
+                    ImGui::BeginDisabled(current.loopPreview || locking);
+                    bool phaseStopping=current.phaseStopping;
+                    if(ImGui::Checkbox("Finish authored step on release",&phaseStopping))context.SetPhaseStopping(phaseStopping);
+                    if(phaseStopping){
+                        bool gather=current.gatherFeet;
+                        if(ImGui::Checkbox("Gather feet after landing (resets)",&gather))context.SetGatherFeet(gather);
+                        ImGui::Text("Stop: %s",CharacterLocomotion::PhaseStopName(current.phaseStop.stage));
+                        float ankle=current.stopAnkleLimit,joints=current.stopJointLimit;
+                        if(ImGui::SliderFloat("Ankle correction budget",&ankle,0,.15f,"%.3f units"))context.SetStopCorrectionLimits(ankle,joints);
+                        if(ImGui::SliderFloat("Joint correction budget",&joints,0,25,"%.1f deg"))context.SetStopCorrectionLimits(ankle,joints);
+                        const auto& d=control->PhaseStopDiagnostics();
+                        if(current.phaseStop.gatherPlanned){
+                            ImGui::Text("Planned step: %s / gap %.3f",current.phaseStop.gatherSide==0?"L":"R",d.stanceGap);
+                            ImGui::Text("Placement error L %.3f / R %.3f",d.placementError[0],d.placementError[1]);
+                        }
+                        for(size_t side=0;side<2;++side)ImGui::Text("%s: ankle %.3f / joint %.1f / residual %.3f%s",side?"R":"L",d.ankleCorrection[side],d.jointCorrection[side],d.contactError[side],d.limited[side]?" (limited)":"");
+                        ImGui::TextWrapped("Budgets limit contact correction during the authored landing. The optional gather step generates new leg targets and transfers body weight; planned travel is separate from these budgets. Short taps use the normal Idle blend.");
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::BeginDisabled(current.loopPreview);
+                    if(ImGui::Checkbox("Experimental gait adaptation",&locking))context.SetAuthoredFootLock(locking);
+                    ImGui::EndDisabled();
+                    ImGui::TextWrapped("Adaptation replans feet, knees, start/stop and standing pose. Leave off to preserve the authored poses.");
                     if(current.authoredFootLock){
+                        if(current.start.stage==CharacterLocomotion::State::StartPlan::Step)ImGui::Text("First step: %s",current.start.swing==0?"left":"right");
+                        else if(current.start.stage==CharacterLocomotion::State::StartPlan::Handoff)ImGui::TextUnformatted("Entering walking cycle");
+                        else ImGui::Text("Gait: %s",current.speed<.001f && current.stop.stage==CharacterLocomotion::State::StopPlan::None?"Ready":CharacterLocomotion::StopStageName(current.stop.stage));
                         const auto& d=control->FootLockDiagnostics();
-                        ImGui::TextWrapped(current.loopPreview?"Preview bypasses locking. Exit preview and move.":"Experimental flat-ground lock using draft timing.");
+                        ImGui::TextWrapped(current.loopPreview?"Preview bypasses locking. Exit preview and move.":"Locks horizontal contact and lifts the sole envelope at full IK weight. Draft timing. Vertical plane protection remains during release.");
+                        const auto sole=control->AuthoredShoeHeights();
+                        ImGui::Text("Sole clearance L %.4f R %.4f",sole[0]-control->ContactGround(),sole[1]-control->ContactGround());
+                        ImGui::TextWrapped("Negative clearance means shoe geometry is below the reference plane.");
+                        ImGui::Text("Ground lift L %.4f R %.4f",d.groundLift[0],d.groundLift[1]);
+                        ImGui::Text("Sole lift L %.4f R %.4f",d.soleLift[0],d.soleLift[1]);
                         ImGui::Text("IK weight L %.2f R %.2f",d.weight[0],d.weight[1]);
-                        ImGui::Text("Error L %.4f -> %.4f",d.sourceError[0],d.error[0]);
-                        ImGui::Text("Error R %.4f -> %.4f",d.sourceError[1],d.error[1]);
+                        ImGui::Text("Target error L %.4f -> %.4f",d.sourceError[0],d.error[0]);
+                        ImGui::Text("Target error R %.4f -> %.4f",d.sourceError[1],d.error[1]);
                         ImGui::Text("Reach L %.2f R %.2f",d.reach[0],d.reach[1]);
                         ImGui::Text("Release L %s / R %s",CharacterLocomotion::ReleaseName(current.locks[0].reason),CharacterLocomotion::ReleaseName(current.locks[1].reason));
                         ImGui::Text("Turn %u | stop %u | reach %u",current.turnReleases,current.stopReleases,current.reachReleases);
@@ -447,12 +551,12 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
                         }
                         ImGui::TreePop();
                     }
-                    float reference=current.referenceSpeed;
-                    ImGui::SetNextItemWidth(130.f);
-                    if(ImGui::SliderFloat("Ref speed",&reference,.1f,2.f,"%.2f"))context.SetWalkReferenceSpeed(reference);
+                    ImGui::Text("%s cruise %.2f units/s",current.autoStride?"Fitted":"Reference",current.referenceSpeed);
+                    if(ImGui::Button("Fit stride from clip"))context.FitWalkStride();
+                    ImGui::Text("Cycle travel %.2f | step ~%.2f",control->WalkCycleDistance(),control->WalkCycleDistance()*.5f);
                     ImGui::Text("Speed %.2f | blend %.2f",current.speed,current.loopPreview?1.f:current.walkBlend);
                     ImGui::Text("Clip time %.2f s",current.loopStart+current.walkTime);
-                    ImGui::TextWrapped("Source loop needs cleanup. Ref speed is approximate.");
+                    ImGui::TextWrapped("Stride fit uses backward foot travel; unequal source steps can still slide. Grid spacing: 1 model unit.");
 
 
                 }
@@ -461,7 +565,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
                 if(ImGui::Button(playback->playing?"Pause movement":"Resume movement"))playback->playing=!playback->playing;
                 float speed=float(playback->speed);
                 ImGui::SetNextItemWidth(130.f);
-                if(ImGui::SliderFloat("Time scale",&speed,.25f,2.f))playback->speed=speed;
+                if(ImGui::SliderFloat("Movement pace",&speed,.25f,2.f))playback->speed=speed;
             }
             if(ImGui::Button("Reset character"))context.ResetCharacterControl();
             ImGui::BeginDisabled(state.authoredWalk);
@@ -469,7 +573,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             if(ImGui::Checkbox("Skeleton & contacts",&state.skeleton))context.SetSkeletonDebug(state.skeleton);
             ImGui::EndDisabled();
         }
-    } else if (auto* playback=context.Playback()) {
+    } else if (auto* playback=context.Playback();playback && state.scene!=5) {
         if (ImGui::CollapsingHeader("Animation",ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::BeginDisabled(state.roughPoseLocked);
             if (ImGui::Button(playback->playing?"Pause":"Play")) playback->playing=!playback->playing;
@@ -492,7 +596,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
 
     // Only this title strip captures input; the scene below stays interactive.
     Panel("Viewport title", {left,top}, {std::max(1.f,w-left-right),34},ImGuiWindowFlags_NoScrollbar);
-    ImGui::TextUnformatted(SceneName(state.scene)); ImGui::SameLine(); ImGui::TextColored(accent," / LIVE"); ImGui::End();
+    ImGui::TextUnformatted(SceneName(state.scene)); ImGui::SameLine(); ImGui::TextColored(accent,state.motionReview?" / REVIEW: 60 Hz / 1x":" / LIVE"); ImGui::End();
     if(state.scene==4){
         if(const auto* controller=context.CharacterController();controller && controller->ContactLabelsActive()){
             const auto points=context.CharacterFootScreen();const auto region=Viewport(int(w),int(h));

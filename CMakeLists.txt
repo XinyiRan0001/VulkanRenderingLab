@@ -31,6 +31,7 @@ add_executable(VulkanRenderingLab
     src/Core/Cgltf.cpp
     src/Core/LegIK.cpp
     src/Core/CharacterLocomotion.cpp
+    src/Core/PhaseStop.cpp
     src/Core/AnimationRig.cpp
     src/Core/GpuSkinning.cpp
     src/Core/AnimationPanel.cpp
@@ -321,7 +322,7 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(CharacterLocomotionTests tests/CharacterLocomotionTests.cpp src/Core/CharacterLocomotion.cpp src/Core/LegIK.cpp src/Core/AnimationRig.cpp src/Core/Cgltf.cpp)
+    add_executable(CharacterLocomotionTests tests/CharacterLocomotionTests.cpp src/Core/CharacterLocomotion.cpp src/Core/PhaseStop.cpp src/Core/LegIK.cpp src/Core/AnimationRig.cpp src/Core/Cgltf.cpp)
     target_include_directories(CharacterLocomotionTests PRIVATE src/Core third_party/cgltf)
     target_link_libraries(CharacterLocomotionTests PRIVATE glm::glm)
     add_test(NAME CharacterLocomotionTests COMMAND CharacterLocomotionTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/character/character.glb")
@@ -344,8 +345,26 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(AuthoredWalkingTests tests/AuthoredWalkingTests.cpp src/Core/CharacterLocomotion.cpp src/Core/LegIK.cpp src/Core/AnimationRig.cpp src/Core/Cgltf.cpp)
+    add_executable(AuthoredWalkingTests tests/AuthoredWalkingTests.cpp src/Core/CharacterLocomotion.cpp src/Core/PhaseStop.cpp src/Core/LegIK.cpp src/Core/AnimationRig.cpp src/Core/Cgltf.cpp)
     target_include_directories(AuthoredWalkingTests PRIVATE src/Core third_party/cgltf)
     target_link_libraries(AuthoredWalkingTests PRIVATE glm::glm)
     add_test(NAME AuthoredWalkingTests COMMAND AuthoredWalkingTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/character/final.glb")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(PhaseStopTests tests/PhaseStopTests.cpp src/Core/CharacterLocomotion.cpp src/Core/PhaseStop.cpp src/Core/LegIK.cpp src/Core/AnimationRig.cpp src/Core/Cgltf.cpp)
+    target_include_directories(PhaseStopTests PRIVATE src/Core third_party/cgltf)
+    target_link_libraries(PhaseStopTests PRIVATE glm::glm)
+    add_test(NAME PhaseStopTests COMMAND PhaseStopTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/character/final.glb")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(ManualStairTests tests/ManualStairTests.cpp src/Core/CharacterLocomotion.cpp src/Core/PhaseStop.cpp src/Core/LegIK.cpp src/Core/AnimationRig.cpp src/Core/Cgltf.cpp)
+    target_include_directories(ManualStairTests PRIVATE src/Core third_party/cgltf)
+    target_link_libraries(ManualStairTests PRIVATE glm::glm)
+    add_test(NAME ManualStairTests COMMAND ManualStairTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/character/final.glb")
+    add_test(NAME ContinuousStairTests COMMAND ManualStairTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/character/final.glb" --continuous)
+    add_test(NAME FreeStairNavigationTests COMMAND ManualStairTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/character/final.glb" --free-navigation)
+    add_test(NAME PlatformLocomotionTests COMMAND ManualStairTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/character/final.glb" --platform)
+    add_test(NAME LocomotionHandlingTests COMMAND ManualStairTests "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/character/final.glb" --handling)
 endif()

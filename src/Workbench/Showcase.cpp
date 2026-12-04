@@ -33,12 +33,20 @@ const std::array<ShowcasePreset,ShowcaseCount> Presets{{
          {"Temporal reconstruction","Compare temporal history enabled and disabled, then inspect rejection and variance views.","History clipping and spatial filtering trade noise against detail. Live timings are not a controlled benchmark.",ShowcaseTechnique::TemporalHistory}
      }}}
     ,{"Character locomotion",
-     "Control authored walking or compare the procedural gait. Both feed GPU skinning and dynamic mirrors.",
+     "Control locomotion with an authored walking base and input-driven motion. Compare procedural adaptation or inspect the original clip.",
      "assets/models/character/final.glb","Idle",true,false,false,0,20,14,{{
-         {"Procedural IK reference","Use arrow keys to move. This guided toggle selects the procedural gait reference.","Authored foot locking is a separate draft option in Character control. Timing is experimental; there is no collision or terrain support.",ShowcaseTechnique::LegIk},
+         {"Procedural IK reference","Use arrow keys to move. This guided toggle selects the procedural gait reference.","Authored ground-contact IK uses an editable timing preset. There is no terrain collision or support-force simulation.",ShowcaseTechnique::LegIk},
          {"Dynamic reflected geometry","Move and turn, then inspect the same deformation in the mirrors.","Flat-ground kinematics only; no obstacle collision or terrain queries.",ShowcaseTechnique::Reflections},
          {"Contact shading","Inspect the feet and shadows while moving and stopping.","The skirt uses skinning only, without cloth collision.",ShowcaseTechnique::AmbientOcclusion}
      }},10.f/24.f,1.875f}
+    ,{"Stair ascent",
+     "Walk in from flat ground, climb, turn and descend back into walking. Compare isolated stair control and scripted IK.",
+     "assets/models/character/final.glb","Idle",true,false,false,0,-35,18,{{
+         {"Foot placement IK","Walk + stairs automatically transfers actual foot contacts at the bottom. Replay compares IK on/off.","Entry brakes and adjusts the stride. Fixed course; no mid-stair turning or general navigation.",ShowcaseTechnique::StairIk},
+         {"Tread contact shading","Inspect the contacts against the matte treads.","Manual contact queries include the deformed shoe triangles on this fixed course.",ShowcaseTechnique::AmbientOcclusion},
+         {"Stair shadows","Compare shadow contribution during the ascent.","No cloth or whole-body collision.",ShowcaseTechnique::Shadows}
+     }},10.f/24.f,1.875f}
+
 
 }};
 }
@@ -49,6 +57,7 @@ const ShowcasePreset& GetShowcase(int id) {
 const ShowcasePreset& SelectShowcase(WorkbenchState& state,int id) {
     const auto& preset=GetShowcase(id); // Validate before changing live session state.
     state=WorkbenchState{}; state.scene=id;
+    if(id==5){state.reflections=false;}
     if(id==3){state.reflectionSamples=2;state.reflectionTemporal=true;}
     return preset;
 }
@@ -56,6 +65,7 @@ void RequestShowcase(WorkbenchState& state,int id) { GetShowcase(id); state.requ
 void RequestShowcaseReset(WorkbenchState& state) { RequestShowcase(state,state.scene); }
 bool TechniqueEnabled(const WorkbenchState& s,ShowcaseTechnique technique) {
     switch(technique) {
+        case ShowcaseTechnique::StairIk: return s.stairIK;
         case ShowcaseTechnique::LegIk: return !s.authoredWalk && s.legIk;
         case ShowcaseTechnique::MirrorStyles: return s.styles;
         case ShowcaseTechnique::Reflections: return s.reflections;

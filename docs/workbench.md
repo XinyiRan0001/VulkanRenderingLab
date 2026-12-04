@@ -180,7 +180,7 @@ Run `--workbench-contact-test --frames 80 --capture-frame 79 --capture build/wal
 
 ### Authored foot locking (experimental)
 
-In Character locomotion, enable **Authored foot lock (draft)** and move with the arrow keys. It is disabled by default and uses the editable contact windows; enabling it also displays draft labels. In-place loop preview bypasses locking so source-animation inspection remains available. Enabling/re-enabling while paused requires resuming playback to acquire fresh anchors.
+In Character locomotion, **Experimental gait adaptation** is off by default. Enable it to compare generated foot/knee/start-stop behavior using editable contact windows; its timing labels are hypotheses rather than measured contacts. In-place loop preview bypasses locking so source-animation inspection remains available. Enabling/re-enabling while paused requires resuming playback to acquire fresh anchors.
 
 At a support transition, the controller records a sampled shoe vertex's world anchor on the selected ground-reference plane. The selected vertex remains the same throughout that support interval; its changing toe/morph deformation is evaluated each frame. The authored Foot orientation and roll remain intact; this first version locks position, not orientation. Contact influence fades near the window boundaries, is rate-limited over simulation time, and blends to the authored trajectory instead of replacing it abruptly.
 
@@ -209,7 +209,7 @@ The contact inspector's cached height curves remain the uncorrected source cycle
 
 ### Starting, stopping and turning replay
 
-Use **Replay / IK on** and **Replay / IK off** in Character control to reset the actor, phase and camera and run the same **12.5 simulation-second** input sequence with the current loop/contact settings. The sequence is ready → forward → stop → left turn → reverse → short stop → half-speed turn → settle. IK does not change the actor path or heading. Time scale and pause affect simulation time; the route owns input until **Return to manual**. Finishing holds a settled pose rather than teleporting or restarting. The route clock and release state survive renderer rebuilds.
+Use **Replay / IK on** and **Replay / IK off** in Character control to reset the actor, phase and camera and run the same **12.5 simulation-second** input sequence with the current loop/contact settings. The sequence is ready → forward → stop → left turn → reverse → short stop → half-speed turn → settle. Requested walking travel and heading match before release; grounded natural-pace replay uses its own phase-aware braking distance. The legacy slow diagnostic route retains the paired actor path. Time scale and pause affect simulation time; the route owns input until **Return to manual**. Finishing holds a settled pose rather than teleporting or restarting. The route clock and release state survive renderer rebuilds.
 
 Releasing movement input starts anchor release before the walk-to-Idle transition. Influence fades out at a bounded rate over 0.2 simulation seconds; walk-to-Idle blending is slower than walk entry. An anchor also fades between 10° and 25° of body-heading change from capture. At 25° it is blocked until that foot leaves its current support window, preventing repeated mid-stance re-anchoring. An unreachable target similarly blocks its anchor and releases it. Foot roll remains authored; this does not add a rigid foot-orientation constraint. Release reasons are per-anchor history and can remain visible after influence reaches zero. A blocked anchor has an orange release marker rather than a green draft-support marker.
 
@@ -223,3 +223,34 @@ CPU acceptance compares the IK-on and IK-off paths, checks that blocked anchors 
 The first run covers the full route, settled history and a renderer rebuild during turning. The GPU-reference run simulates the prefix on the CPU to 4.25 seconds, then checks 150 rendered frames across the turn/reverse transition, including the heading-triggered release. It does not claim GPU reference coverage for every frame of the whole route. Both bounded runs fail if closed before completion. The ordinary workbench can replay the same route interactively without reference-readback overhead.
 
 ![Repeatable route and turning release diagnostics](images/locomotion-route.png)
+
+## Stair ascent
+
+Select **Stair ascent** or launch with `--workbench-stairs`. Replay buttons compare foot-placement IK with uncorrected neutral legs along the same scripted body path. Four treads share their height definition with CPU shoe-clearance checks. See [course design and limitations](stair-ascent.md). **Walk + stairs** is the default: arrow keys move relative to the camera on the ground and upper platform. Approach the green bottom corridor to climb; the last placement transfers actual feet into free platform walking. Platform edges block walking. Face the upper opening and move toward it to descend, then resume ground walking. Entrance checks retain lateral foot positions and validate complete shoe bounds. No mid-stair turning is supported. Manual up / down selects the original isolated controls, including planted-foot top turns; Replay selects scripted ascent and timeline inspection.
+
+Authored locomotion now fits source backward foot travel to cruise speed and cycle distance. Movement pace scales body movement and animation together. The open one-unit-grid stage provides room to judge travel. Stair cadence derives from the source half-cycle and its body path is continuous; use move/phase inspection markers rather than historical absolute timestamps.
+
+For normal-speed continuous review, run `tools/record-motion-review.ps1`. Fixed-world-side-view videos and CSVs are written to `build/motion-review`. The walk includes approximately five footfalls and a stop; the paired source/grounded comparison uses identical body inputs. Grounded stopping now completes a landing, gathers the trailing foot and then enters Idle. Use `tools/record-stop-review.ps1` for two release-phase videos and traces; Character control displays the current stop stage.
+
+
+### First-step review
+
+With authored walking and Experimental gait adaptation enabled, starting from rest now keeps one shoe planted while the first step reaches a cycle-aligned landing. The Character control panel shows the first foot and the handoff stage. Releasing early follows through into the stop planner; a completed stop can begin another first step from the current feet. Source-only preview retains raw Idle/walking blending.
+
+Run `tools/record-start-review.ps1` for a fixed-side, normal-speed short-tap / full start / turned restart sequence, with stage CSV and validation-layer checks. Captures and the 60 fps video are written to `build/start-review`. CPU startup checks include both feet, 30/60/120 Hz, support drift, ankle/knee continuity and restoration during the first step and handoff.
+
+
+For stop/turn review, use `tools/record-start-review.ps1 -Mode Turn -OutputDirectory build/stop-turn-review`. This records walking into a turn, a mid-turn release, and a restart toward the original direction. Grounded standing uses a walking-compatible leg stance; steering has angular acceleration/deceleration, and the root retains a small forward drift until the gathering foot lands. `turn-stop.mp4` and the stage/yaw CSV are written alongside a validation report.
+
+
+### Authored animation reference (current default)
+
+Character locomotion now opens in Control locomotion with adaptation disabled and linear glTF skinning. Original full clip plays the complete walking clip once at native speed, without Idle blending or procedural bone corrections, and holds its final pose. Use its original-time slider to inspect keys or the button to restart. Control locomotion returns to the trimmed interval and fitted-stride control, retaining original Idle/walk joint-local blending. Dual-quaternion skinning is an explicit optional skin-deformation comparison.
+
+Experimental gait adaptation opts into all previous foot planning, standing-pose replacement, knee IK and generated start/stop/turn behavior; it is disabled during clip preview. Replay authored / Replay adapted reset the same movement interval and input route. Use `tools/record-authored-baseline.ps1` for native-speed original-clip and moving-authored references in `build/authored-baseline`.
+
+
+
+### Interactive scope
+
+Control locomotion is the interactive workflow; Original full clip is its source reference. The authored walking base remains under input-driven travel, speed and heading, with procedural adaptation available for comparison. walkingEntry / walkingIdle are ending poses and are not used as locomotion transitions. There is no automatic ending chain or fixed ending-phase wait in the controller. The original animations remain in the asset.

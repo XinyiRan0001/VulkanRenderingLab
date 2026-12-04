@@ -1,7 +1,7 @@
 #pragma once
 #include "MeshData.h"
 #include <cmath>
-inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection = false, bool translatingObject = false)
+inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection = false, bool translatingObject = false, bool locomotion = false)
 {
     MeshData mesh;
     const auto material = [&](glm::vec3 color, float metal, float rough, bool mirror = false) {
@@ -39,6 +39,16 @@ inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection
             mesh.indices.push_back(first + k);
         mesh.subMeshes.push_back({index, 6, mat});
     };
+    if(locomotion){
+        // An unobstructed measured floor for judging stride against world travel.
+        quad({-10,0,-10},{-10,0,10},{10,0,10},{10,0,-10},{0,1,0},toon);
+        for(int i=-10;i<=10;++i){const float x=float(i),w=.012f;
+            quad({x-w,.002f,-10},{x-w,.002f,10},{x+w,.002f,10},{x+w,.002f,-10},{0,1,0},wall);
+            quad({-10,.002f,x-w},{-10,.002f,x+w},{10,.002f,x+w},{10,.002f,x-w},{0,1,0},wall);
+        }
+        quad({-8,.3f,-8},{8,.3f,-8},{8,3.5f,-8},{-8,3.5f,-8},{0,0,1},duotone);
+        return mesh;
+    }
     if(translatingObject){
         // A contiguous dynamic prefix. Checkerboard material boundaries make
         // reflected motion and stale-history smearing easier to inspect.

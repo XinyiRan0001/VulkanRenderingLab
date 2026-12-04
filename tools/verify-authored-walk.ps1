@@ -5,8 +5,10 @@ $oldLayers=$env:VK_INSTANCE_LAYERS
 $oldSync=$env:VK_LAYER_VALIDATE_SYNC
 try {
     New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-    & .\build\Release\AuthoredWalkingTests.exe assets/models/character/final.glb (Join-Path $OutputDirectory 'foot-tracks.csv') *> (Join-Path $OutputDirectory 'cpu.log')
+    & .\build\Release\AuthoredWalkingTests.exe assets/models/character/final.glb (Join-Path $OutputDirectory 'foot-tracks.csv') (Join-Path $OutputDirectory 'shoe-tracks.csv') (Join-Path $OutputDirectory 'route-contact.csv') *> (Join-Path $OutputDirectory 'cpu.log')
     if($LASTEXITCODE -ne 0){throw 'Authored walk CPU checks failed'}
+    python tools/analyze-route-contact.py (Join-Path $OutputDirectory 'route-contact.csv') (Join-Path $OutputDirectory 'route-contact-report.json')
+    if($LASTEXITCODE -ne 0){throw 'Route contact measurements failed'}
     $env:VK_INSTANCE_LAYERS='VK_LAYER_KHRONOS_validation'
     $env:VK_LAYER_VALIDATE_SYNC='1'
     $log=Join-Path $OutputDirectory 'workbench.log'
