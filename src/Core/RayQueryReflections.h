@@ -20,6 +20,8 @@ class RayQueryReflections
     bool HasFilter() const { return m_HasFilter; }
     void RecordUpdates(VkCommandBuffer, VkQueryPool timingPool = VK_NULL_HANDLE) const;
     void SetGatherAll(bool enabled) { m_GatherAll = enabled; }
+    void SetRebuildBlas(bool enabled) { m_RebuildBlas = enabled; }
+    bool RebuildBlas() const { return m_RebuildBlas; }
     bool DeviceLocalTriangles() const { return m_DeviceLocalTriangles; }
     bool SplitBlas() const { return m_SplitBlas; }
     bool GatherAll() const { return m_GatherAll; }
@@ -96,6 +98,7 @@ class RayQueryReflections
     uint32_t m_InstanceCount = 1;
     bool m_GatherAll = false;
     bool m_ReuseUpdates = false;
+    bool m_RebuildBlas = false;
     bool m_Dynamic = false, m_Verify = false, m_Pending = false;
     bool m_HasAlpha=false, m_HasFilter=false, m_Filtered=true;
     VkAccelerationStructureGeometryKHR Geometry(uint32_t firstTriangle = 0) const;

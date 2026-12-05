@@ -140,6 +140,7 @@ public:
     bool NeedsRebuild() const;
     void StartAoTiming(const std::string& path,int warmup,int samples);
     void SetRayGatherAll(bool enabled);
+    void SetRayBlasRebuild(bool enabled);
     void ConfigureFixedRayPose(bool reuseUpdates);
     void StartRayTiming(const std::string& path, int warmup, int samples);
     bool AoTimingActive() const { return m_AoTimingActive; }

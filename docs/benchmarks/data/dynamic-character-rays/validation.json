@@ -1,0 +1,16 @@
+{
+  "combined": {
+    "completed_frames_per_mode": 60,
+    "distinct_geometry_states": 60,
+    "geometry_sequences_identical": true,
+    "image_max_channel_difference": 0,
+    "changed_pixels": 0
+  },
+  "split": {
+    "completed_frames_per_mode": 60,
+    "distinct_geometry_states": 60,
+    "geometry_sequences_identical": true,
+    "image_max_channel_difference": 0,
+    "changed_pixels": 0
+  }
+}

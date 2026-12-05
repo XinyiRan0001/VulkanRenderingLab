@@ -4547,6 +4547,14 @@ void VulkanContext::ConfigureFixedRayPose(bool reuseUpdates)
     m_AoTimingActive = true; // Lock input and reject resize during this controlled experiment.
 }
 
+void VulkanContext::SetRayBlasRebuild(bool enabled)
+{
+    if (!m_Reflections) return;
+    m_Renderer->WaitForFrame();
+    m_Reflections->SetRebuildBlas(enabled);
+    m_CommandManager->Refresh();
+}
+
 void VulkanContext::StartRayTiming(const std::string& path, int warmup, int samples)
 {
     const auto& properties = m_PhysicalDevice->GetProperties();
@@ -4559,6 +4567,7 @@ void VulkanContext::StartRayTiming(const std::string& path, int warmup, int samp
         << " skinningMemory=" << (m_Skinning && m_Skinning->DeviceLocalOutput() ? "device" : "host")
         << " triangleMemory=" << (m_Reflections->DeviceLocalTriangles() ? "device" : "host")
         << " blas=" << (m_Reflections->SplitBlas() ? "split" : "combined")
+        << " blasOperation=" << (m_Reflections->RebuildBlas() ? "rebuild" : "refit")
         << " gather=" << (m_Reflections->GatherAll() ? "all" : "dynamic") << " gatherTriangles=" << m_Reflections->GatherCount()
         << " dynamicAS=" << m_Reflections->Dynamic()
         << " updateMode=" << (m_ReuseRayAfterSubmission ? "reuse" : "every-frame")

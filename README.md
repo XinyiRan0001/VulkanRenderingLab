@@ -4,6 +4,8 @@ A C++17 / Vulkan rendering workbench combining **GPU-skinned Ray Query reflectio
 
 The showcase combines a PBR character with Toon and cool/warm mirrors. Both mirrors reflect the same GPU-skinned animation, including reflections of each other. Each mirror retains its own style along the reflection path, while the character in the main view keeps its original materials.
 
+The [dynamic-character AS experiment](docs/dynamic-character-rays.md) compares BLAS refit and rebuild using the current `final.glb` walking animation, with matching per-frame geometry inputs, raster/ray validation and separate GPU timing runs for combined and split BLAS layouts.
+
 ![PBR character with Toon floor reflections and cool/warm wall reflections](docs/images/stylized-mirrors.png)
 
 ## Open the renderer workbench

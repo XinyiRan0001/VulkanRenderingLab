@@ -148,7 +148,7 @@ int main(int argc, char **argv)
         std::string aoTimingPath, rayTimingPath;
         int rayWarmup = 300, rayMeasure = 1000;
         std::string rayUpdateMode;
-        bool rayGatherAll = false, splitRayBlas = false, deviceLocalRayTriangles = true, deviceLocalSkinningOutput = true, deviceLocalSkinningInput = true, deviceLocalSkinningDelta = true;
+        bool rayGatherAll = false, rebuildRayBlas = false, splitRayBlas = false, deviceLocalRayTriangles = true, deviceLocalSkinningOutput = true, deviceLocalSkinningInput = true, deviceLocalSkinningDelta = true;
         int aoWarmup = 60, aoMeasure = 240;
         int prepassMode = 0;
         bool verifyPrepass = false;
@@ -386,6 +386,12 @@ int main(int argc, char **argv)
                 if (value != "combined" && value != "split")
                     throw std::runtime_error("--ray-blas must be combined|split");
                 splitRayBlas = value == "split";
+            }
+            else if (option == "--ray-blas-operation" && i + 1 < argc) {
+                const std::string value = argv[++i];
+                if (value != "refit" && value != "rebuild")
+                    throw std::runtime_error("--ray-blas-operation must be refit|rebuild");
+                rebuildRayBlas = value == "rebuild";
             }
             else if (option == "--ray-gather" && i + 1 < argc) {
                 const std::string value = argv[++i];
@@ -626,7 +632,7 @@ int main(int argc, char **argv)
             else
                 throw std::runtime_error(
                     "Usage: VulkanRenderingLab [--workbench | --workbench-character | --no-workbench] [--walk-loop-preview] [--walk-loop-start seconds --walk-loop-end seconds] [--ray-query-scene | --rough-reflection-scene] [--verify-ray-query] "
-                    "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
+                    "[--skinning-delta-memory host|device] [--skinning-input-memory host|device] [--skinning-output-memory host|device] [--ray-triangle-memory host|device] [--ray-blas combined|split] [--ray-blas-operation refit|rebuild] [--ray-gather all|dynamic] [--ray-update-mode every-frame|reuse] [--ray-timing output.csv] [--ray-warmup 300] [--ray-measure 1000] "
                     "[--reflection-samples 1..256] [--reflection-temporal on|off] [--reflection-temporal-mode static|motion] [--reflection-adaptive on|off] [--reflection-adaptive-score spatial|temporal] [--reflection-view result|history|rejection|split|samples|variance] [--reflection-motion-scene] [--reflection-hit-reprojection on|off] [--reflection-hit-cycle-test] [--reflection-history-sampling nearest|bilinear] [--reflection-history-cycle-test] [--reflection-history-support auto|on|off] [--reflection-support-cycle-test] [--reflection-fixed-phase] [--reflection-dump-frames 1,64,256,512] [--reflection-object-offset x] [--reflection-motion-timing output.csv] [--reflection-temporal-cycle-test] [--reflection-reference] [--reflection-furnace] [--reflection-dump prefix] [--reflection-hit-guidance on|off] [--reflection-denoise on|off] [--ray-reflections on|off] [--mirror-styles on|off] [--ray-view 0..2] [--ray-query-cycle-test] "
                     "[--inspect-animation path.glb] [--animated-scene path.glb] "
                     "[--leg-ik left|right|both|walk|control] [--leg-ik-cycle-test] [--walk-controls-test] [--character-control-test] [--pose-panel-test] [--show-bones] [--animation name] [--animation-time seconds] [--skinning linear|dual-quaternion] "
@@ -851,6 +857,7 @@ int main(int argc, char **argv)
             auto result = std::make_unique<VulkanContext>(window, scenePath, stressCount, verifyCulling,
                                                           occlusionScene, mixedScene, verifyPrepass, halfAo,
                                                           aoMotionScene, animatedPath,rayScene,verifyRay,roughRayScene,legIkSide,splitRayBlas,deviceLocalRayTriangles,deviceLocalSkinningOutput,deviceLocalSkinningInput,deviceLocalSkinningDelta,reflectionMotionScene,workbench && workbenchState->scene==5,reviewSkinningOnly);
+            if(rayScene)result->SetRayBlasRebuild(rebuildRayBlas);
             if(reflectionMotionScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);result->SetReflectionHistorySupport(reflectionHistorySupport);result->SetReflectionFixedPhase(reflectionFixedPhase);result->SetReflectionAdaptive(reflectionAdaptive);result->SetReflectionAdaptiveTemporal(reflectionAdaptiveTemporal);}
             if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionDisplay(reflectionDisplay);result->SetReflectionReprojection(reflectionReprojection);result->SetReflectionTemporal(reflectionTemporal);}
             if (!animatedPath.empty())

@@ -3,6 +3,7 @@
 #include "ShaderUtils.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <glm/gtc/type_ptr.hpp>
 #include <iostream>
 #include <limits>
@@ -481,8 +482,13 @@ void RayQueryReflections::RecordUpdates(VkCommandBuffer cmd, VkQueryPool timingP
         info.type = type;
         info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
                      VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
-        info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
-        info.srcAccelerationStructure = info.dstAccelerationStructure = acceleration;
+        // Rebuild only the mutable BLAS. TLAS remains an update in both modes,
+        // and split mode retains its immutable static BLAS. Scratch allocation
+        // already covers max(buildScratchSize, updateScratchSize).
+        const bool rebuild = m_RebuildBlas && type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+        info.mode = rebuild ? VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR : VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+        info.srcAccelerationStructure = rebuild ? VK_NULL_HANDLE : acceleration;
+        info.dstAccelerationStructure = acceleration;
         info.geometryCount = 1;
         info.pGeometries = &geometry;
         info.scratchData.deviceAddress = scratch;
@@ -527,6 +533,7 @@ void RayQueryReflections::ReadCompleted(const std::vector<float> *vertices)
     if (!vertices || vertices->empty())
         throw std::runtime_error("Dynamic ray verification needs completed skinned vertices");
     float error = 0;
+    uint64_t positionHash = 14695981039346656037ull;
     for (size_t i = 0; i < m_Data.size(); ++i)
     {
         const auto &t = m_Data[i];
@@ -536,6 +543,9 @@ void RayQueryReflections::ReadCompleted(const std::vector<float> *vertices)
             size_t base = size_t(m_Map[i][k]) * 15;
             for (int axis = 0; axis < 3; ++axis)
             {
+                uint32_t bits;
+                std::memcpy(&bits, &positions[k][axis], sizeof(bits));
+                positionHash = (positionHash ^ bits) * 1099511628211ull;
                 float a = std::abs(positions[k][axis] - vertices->at(base + axis)),
                       b = std::abs(normals[k][axis] - vertices->at(base + 6 + axis));
                 if (!std::isfinite(a) || !std::isfinite(b) || a > .0003f || b > .002f)
@@ -545,7 +555,9 @@ void RayQueryReflections::ReadCompleted(const std::vector<float> *vertices)
         }
     }
     std::cout << "[Ray Skinning Verify] triangles=" << m_Data.size() << " raster_position_error=" << error
-              << " normals=OK refit=BLAS+TLAS\n";
+              << " normals=OK " << (m_RebuildBlas ? "rebuild=BLAS update=TLAS" : "refit=BLAS+TLAS")
+              << " blasOperation=" << (m_RebuildBlas ? "rebuild" : "refit") << " tlasOperation=update\n";
+    std::cout << "[Ray Geometry Motion] positionHash=" << positionHash << '\n';
     Verify();
 }
 bool RayQueryReflections::Accept(const Triangle &t, glm::vec2 bary) const
