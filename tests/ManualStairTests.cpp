@@ -252,12 +252,196 @@ void AuditHandling(const AnimationRig& rig,bool baseline=false,const char* repor
     }
     if(!baseline)Check(failures==0,"handling acceptance failed");
 }
+std::vector<glm::vec3> DressInBodyFrame(const AnimationRig& rig,const RigPose& pose,int pelvis,float heading,bool dual,bool dressOnly=true){
+    std::vector<glm::vec3> result;const auto origin=glm::vec3(pose.world[pelvis][3]);const auto rotation=glm::angleAxis(-heading,glm::vec3(0,1,0));
+    for(const auto& primitive:rig.primitives)if(!dressOnly || rig.nodes[primitive.node].name=="dress")for(const auto& v:primitive.vertices){
+        glm::mat4 transform(0);std::array<SkinningMath::DualQuaternion,4> bones;
+        if(rig.nodes[primitive.node].skin<0)transform=pose.world[primitive.node];
+        else for(int k=0;k<4;++k){const auto matrix=pose.world[primitive.node]*pose.palettes[primitive.node][v.joints[k]];transform+=matrix*v.weights[k];if(dual)bones[k]=SkinningMath::FromRigid(matrix);}
+        SkinningMath::DualQuaternion blend;const auto p=dual && SkinningMath::Blend(bones,v.weights,blend)?SkinningMath::Transform(blend,v.position):glm::vec3(transform*glm::vec4(v.position,1));
+        result.push_back(rotation*(p-origin));
+    }
+    Check(!result.empty(),"missing dress mesh for release regression");return result;
+}
+void AuditTerrainRelease(const AnimationRig& rig){
+    float sourceStandingOffset=0;
+    for(size_t clip=0;clip<rig.clips.size();++clip)if(rig.clips[clip].name=="walking"){
+        const auto pose=rig.Sample(clip,0,false);int hip=-1,left=-1,right=-1;
+        for(size_t n=0;n<rig.nodes.size();++n){if(rig.nodes[n].name=="Hips")hip=int(n);if(rig.nodes[n].name=="Foot.L")left=int(n);if(rig.nodes[n].name=="Foot.R")right=int(n);}
+        const auto offset=glm::vec3(pose.world[hip][3])-(glm::vec3(pose.world[left][3])+glm::vec3(pose.world[right][3]))*.5f;
+        sourceStandingOffset=glm::length(glm::vec2(offset.x,offset.z));
+    }
+    for(int fps:{30,60,120})for(bool dual:{false,true}){
+        if(dual && fps!=60)continue;
+        LegIK legs(rig,"both");CharacterLocomotion c(legs);c.SetContactSkinning(dual);c.StartTerrainWalking();
+        int slow=0;bool entered=false;float hipStep=1,previousHip=glm::vec3(c.Pose().world[legs.Pelvis()][3]).x;
+        for(int i=0;i<fps*12;++i){
+            const auto before=c.Current();c.Update(1.f/fps,{1,0,0});
+            if(c.Current().stairTravel.entries && !entered){entered=true;Check(before.speed>.1f,"terrain entry stopped the incoming ground gait");}
+            if(entered && c.Current().stairControl.steps<3 && c.Current().speed<.05f)++slow;
+            const float hip=glm::vec3(c.Pose().world[legs.Pelvis()][3]).x;
+            if(entered && c.Current().stairControl.steps<3)hipStep=std::min(hipStep,(hip-previousHip)*fps);previousHip=hip;
+            if(c.Current().stairControl.levels[0]==4 && c.Current().stairControl.levels[1]==4 && !c.Current().stairControl.active)break;
+        }
+        std::cout<<"Entry flow "<<fps<<"Hz dual="<<dual<<" slow frames="<<slow<<" minimum hip speed="<<hipStep<<std::endl;
+        Check(entered && slow==0,"terrain entry contains a stationary handoff");
+        Check(hipStep>-.05f,"terrain entry visibly pulled the body backwards");
+        for(int i=0;i<fps*2;++i)c.Update(1.f/fps,{});
+        size_t walking=0;for(size_t clip=0;clip<rig.clips.size();++clip)if(rig.clips[clip].name=="walking")walking=clip;
+        const auto readyDress=DressInBodyFrame(rig,rig.Sample(walking,0,false),legs.Pelvis(),0,dual,false);
+        std::vector<CharacterLocomotion::State> cases;bool saved[2][3]={};const float phases[]={.15f,.5f,.85f};
+        for(int i=0;i<fps*12 && cases.size()<6;++i){c.Update(1.f/fps,{-1,0,0});const auto& s=c.Current().stairControl;
+            if(s.active && s.goal.y<s.start.y-.01f)for(int k=0;k<3;++k)if(!saved[s.side][k] && s.elapsed/s.stepDuration>=phases[k]){saved[s.side][k]=true;cases.push_back(c.Snapshot());}
+        }
+        Check(cases.size()==6,"missing left/right descent release phases");
+        for(const auto& snapshot:cases){
+            LegIK releasedLegs(rig,"both");CharacterLocomotion released(releasedLegs);released.SetContactSkinning(dual);released.Restore(snapshot);
+            float gap=0,clearance=1;
+            for(int i=0;i<fps*2;++i){released.Update(1.f/fps,{});const auto& s=released.Current().stairControl;
+                clearance=std::min(clearance,FullShoeClearance(rig,released.Pose(),released.WalkGround(),dual));
+                for(int side=0;side<2;++side)if(!s.active || side!=s.side)gap=std::max(gap,released.Stairs().supportGap[side]);
+            }
+            const auto& s=released.Current().stairControl;const auto forward=glm::vec3(std::cos(s.heading),0,-std::sin(s.heading));
+            const float stride=std::abs(glm::dot(s.contacts[0]-s.contacts[1],forward));
+            const auto& pose=released.Pose();const auto feet=(glm::vec3(pose.world[releasedLegs.Leg(0).Foot()][3])+glm::vec3(pose.world[releasedLegs.Leg(1).Foot()][3]))*.5f;
+            const auto offset=glm::vec3(pose.world[releasedLegs.Pelvis()][3])-feet;
+            const auto dress=DressInBodyFrame(rig,pose,releasedLegs.Pelvis(),s.heading,dual,false);float dressError=0;
+            Check(dress.size()==readyDress.size(),"release changed dress topology");
+            for(size_t v=0;v<dress.size();++v)dressError=std::max(dressError,glm::length(dress[v]-readyDress[v]));
+            std::cout<<"Descent release "<<fps<<"Hz dual="<<dual<<" swing="<<snapshot.stairControl.side<<" phase="<<snapshot.stairControl.elapsed/snapshot.stairControl.stepDuration<<" levels="<<s.levels[0]<<','<<s.levels[1]<<" stride="<<stride<<" hip="<<glm::length(glm::vec2(offset.x,offset.z))<<" gap="<<gap<<" clearance="<<clearance<<std::endl;
+            Check(!s.active && s.levels[0]==s.levels[1] && stride<.1f,"release held a split-level stride instead of gathering");
+            Check(std::abs(glm::length(glm::vec2(offset.x,offset.z))-sourceStandingOffset)<.04f,"released stair stance departed from the authored standing offset");
+            Check(gap<.005f && clearance>-.0002f,"descent gather lost shoe contact");
+            std::cout<<"Authored ready whole-mesh deviation="<<dressError<<std::endl;
+            Check(dressError<.05f,"released descent did not recover the original authored standing mesh");
+        }
+    }
+}
+void AuditTerrainBody(const AnimationRig& rig){
+    auto node=[&](const char* name){for(size_t i=0;i<rig.nodes.size();++i)if(rig.nodes[i].name==name)return int(i);throw std::runtime_error("Missing body reference");};
+    const int hip=node("Hips"),head=node("Head");size_t walking=0;float referenceOffset=0;
+    for(size_t clip=0;clip<rig.clips.size();++clip)if(rig.clips[clip].name=="Idle" || rig.clips[clip].name=="walking"){
+        const auto pose=rig.Sample(clip,0,false);const auto feet=(glm::vec3(pose.world[node("Foot.L")][3])+glm::vec3(pose.world[node("Foot.R")][3]))*.5f;
+        const auto offset=glm::vec3(pose.world[hip][3])-feet,axis=glm::vec3(pose.world[head][3]-pose.world[hip][3]);
+        std::cout<<"Reference "<<rig.clips[clip].name<<" hip offset="<<glm::length(glm::vec2(offset.x,offset.z))<<" torso tilt="<<glm::degrees(std::atan2(glm::length(glm::vec2(axis.x,axis.z)),axis.y))<<std::endl;
+        if(rig.clips[clip].name=="walking"){walking=clip;referenceOffset=glm::length(glm::vec2(offset.x,offset.z));}
+        if(rig.clips[clip].name=="walking"){
+            auto hand=[&](int arm){for(size_t n=0;n<rig.nodes.size();++n)if(rig.nodes[n].name.rfind("Hand.",0)==0)for(int p=int(n);p>=0;p=rig.nodes[p].parent)if(p==arm)return int(n);throw std::runtime_error("Missing source hand");};
+            const int left=node("UpperArm.L"),right=node("UpperArm.R");int dominant=0,opposite=0;
+            for(int i=0;i<240;++i){const auto p=rig.Sample(clip,10.f/24.f+(1.875f-10.f/24.f)*i/240,false);const auto& w=p.world;
+                const float lead=(w[node("Foot.L")][3]-w[node("UpperLeg.L")][3]-w[node("Foot.R")][3]+w[node("UpperLeg.R")][3]).x;
+                const float arm=(w[hand(right)][3]-w[right][3]-w[hand(left)][3]+w[left][3]).x;
+                if(std::abs(lead)>.15f){++dominant;if(lead*arm>0)++opposite;}}
+            std::cout<<"Source walking contralateral="<<opposite<<'/'<<dominant<<std::endl;
+        }
+    }
+    std::vector<float> low(rig.nodes.size(),1e9f),high(rig.nodes.size(),0);
+    for(size_t clip=0;clip<rig.clips.size();++clip)if(rig.clips[clip].name=="Idle" || rig.clips[clip].name=="walking")for(int i=0;i<=60;++i){
+        const auto pose=rig.Sample(clip,(rig.clips[clip].end-rig.clips[clip].start)*i/60.f,false);
+        for(size_t n=0;n<rig.nodes.size();++n){const int p=rig.nodes[n].parent;if(p<0)continue;const float length=glm::length(glm::vec3(pose.world[n][3]-pose.world[p][3]));low[n]=std::min(low[n],length);high[n]=std::max(high[n],length);}
+    }
+    LegIK legs(rig,"both");CharacterLocomotion c(legs);c.StartTerrainWalking();
+    std::ofstream out("terrain-body.csv");out<<"frame,stage,body_y,tilt,height,bone_error,worst_node\n";
+    float worst=0,maxTilt=0,standingOffset=0,authoredLocalError=0,cadenceError=0;int stage=0,pause=0,authoredFrames=0;bool returned=false,restarted=false;
+    for(int i=0;i<2100;++i){
+        glm::vec3 input{};auto p=c.Current().position;
+        if(stage==0 || stage==4){input={1,0,0};if(c.Current().stairControl.levels[0]==4 && c.Current().stairControl.levels[1]==4 && !c.Current().stairControl.active){++stage;pause=0;input={};}}
+        else if(stage==2){input={-1,0,0};if(c.Current().stairTravel.exits && c.Current().stairTravel.stage==CharacterLocomotion::State::StairTravel::Ground){++stage;pause=0;input={};}}
+        else if(stage<5){if(++pause>=180)++stage;}else ++pause;
+        c.Update(1.f/60,input);const auto& pose=c.Pose();
+        const auto axis=glm::vec3(pose.world[head][3]-pose.world[hip][3]);
+        const float tilt=glm::degrees(std::atan2(glm::length(glm::vec2(axis.x,axis.z)),axis.y));maxTilt=std::max(maxTilt,tilt);
+        float error=0;size_t bad=0;
+        for(size_t n=0;n<rig.nodes.size();++n){const int parent=rig.nodes[n].parent;if(parent<0 || int(n)==hip)continue;const float length=glm::length(glm::vec3(pose.world[n][3]-pose.world[parent][3]));const float e=std::max({low[n]-length,length-high[n],0.f});if(e>error){error=e;bad=n;}}
+        worst=std::max(worst,error);
+        Check(error<.003f,"terrain transfer broke parent-child bone attachment");
+        if(stage==3)returned=true;if(stage==4 || stage==5)restarted=true;
+        if((stage==1 || stage==5) && pause>=120){const auto feet=(glm::vec3(pose.world[node("Foot.L")][3])+glm::vec3(pose.world[node("Foot.R")][3]))*.5f;const auto offset=glm::vec3(pose.world[hip][3])-feet;standingOffset=std::max(standingOffset,std::abs(glm::length(glm::vec2(offset.x,offset.z))-referenceOffset));}
+        if(c.Current().stairTravel.stage==CharacterLocomotion::State::StairTravel::Steps && c.Current().stairTravel.fromLocals.empty()){
+            const auto& state=c.Current();const auto expected=rig.Blend(walking,0,walking,state.loopStart+state.walkTime,state.stairControl.blend,false);
+            const auto& step=state.stairControl;
+            if(step.active && step.kind==0 && step.steps>=2 && step.clipSpan>.25f)cadenceError=std::max(cadenceError,std::abs(step.stepDuration-step.clipSpan*(c.LoopEnd()-state.loopStart)));
+            for(size_t n=0;n<rig.nodes.size();++n){const int parent=rig.nodes[n].parent;if(parent<0)continue;bool leg=false;
+                for(int p=int(n);p>=0;p=rig.nodes[p].parent)if(p==legs.Leg(0).Hip() || p==legs.Leg(1).Hip())leg=true;
+                if(leg)continue;
+                const auto actual=glm::inverse(pose.world[parent])*pose.world[n],source=glm::inverse(expected.world[parent])*expected.world[n];
+                for(int column=0;column<4;++column)for(int row=0;row<4;++row)authoredLocalError=std::max(authoredLocalError,std::abs(actual[column][row]-source[column][row]));
+            }
+            ++authoredFrames;
+        }
+        out<<i<<','<<int(c.Current().stairTravel.stage)<<','<<c.Current().position.y<<','<<tilt<<','<<axis.y<<','<<error<<','<<rig.nodes[bad].name<<'\n';
+        if(i%180==0){const auto feet=(glm::vec3(pose.world[node("Foot.L")][3])+glm::vec3(pose.world[node("Foot.R")][3]))*.5f;const auto offset=glm::vec3(pose.world[hip][3])-feet;std::cout<<"Body frame="<<i<<" tilt="<<tilt<<" hip offset="<<glm::length(glm::vec2(offset.x,offset.z))<<" bone error="<<error<<" node="<<rig.nodes[bad].name<<" stage="<<int(c.Current().stairTravel.stage)<<" plan="<<stage<<" blend="<<c.Current().stairControl.blend<<std::endl;}
+    }
+    std::cout<<"Body maximum tilt="<<maxTilt<<" attachment error="<<worst<<" standing offset deviation="<<standingOffset<<" authored local error="<<authoredLocalError<<" frames="<<authoredFrames<<std::endl;
+    Check(returned && restarted && stage==5,"body audit did not cover descent and restart");
+    Check(standingOffset<.04f,"terrain standing pose lost its authored hip offset");
+    Check(authoredFrames>500 && authoredLocalError<.0003f,"terrain replaced authored pelvis, torso, arm or dress keys");
+    Check(cadenceError<.001f,"terrain sped up the walking clip to chase short stair steps");
+}
+void AuditTerrainEdges(const AnimationRig& rig){
+    for(bool dual:{false,true})for(int scenario=0;scenario<5;++scenario){
+        LegIK legs(rig,"both"),other(rig,"both");CharacterLocomotion c(legs),copy(other);c.SetContactSkinning(dual);copy.SetContactSkinning(dual);c.StartTerrainWalking();
+        auto spawn=c.Snapshot();const float sign=scenario==1?-1.f:1.f;
+        spawn.position=scenario<2?glm::vec3(.7f,0,-sign*2.3f):scenario==2?glm::vec3(3.4f,0,-2.3f):glm::vec3(-1.3f,0,scenario==3?-.65f:.65f);
+        spawn.yaw=scenario<3?-sign*3.14159265f/2:scenario==3?-.4f:.4f;c.Restore(spawn);
+        int highest=0;float clearance=1,gap=0,error=0;bool saved=false;int compared=0;bool turned=false;
+        // Preserve the source cadence through the complete entry/turn/descent.
+        for(int i=0;i<1200;++i){
+            const auto& state=c.Current();glm::vec3 direction=scenario<3?glm::vec3(0,0,sign):glm::vec3(1,0,scenario==3?.25f:-.25f);
+            if(scenario>=3 && std::min(state.stairControl.levels[0],state.stairControl.levels[1])>=2)turned=true;
+            if(turned)direction={-1,0,0};
+            direction=glm::normalize(direction);c.Update(1.f/60,direction);
+            highest=std::max(highest,std::max(c.Current().stairControl.levels[0],c.Current().stairControl.levels[1]));
+            clearance=std::min(clearance,FullShoeClearance(rig,c.Pose(),c.WalkGround(),dual));
+            if(c.Current().stairTravel.stage==CharacterLocomotion::State::StairTravel::Steps){const auto& s=c.Current().stairControl;for(int side=0;side<2;++side){error=std::max(error,c.Stairs().error[side]);if(!s.active || side!=s.side)gap=std::max(gap,c.Stairs().supportGap[side]);}}
+            if(saved && compared<24){copy.Update(1.f/60,direction);Check(Difference(c.Pose(),copy.Pose())<.0002f,"terrain continuation lost a footstep");++compared;}
+            if(!saved && c.Current().stairControl.active && c.Current().stairControl.elapsed>.1f){copy.Restore(c.Snapshot());saved=true;}
+        }
+        std::cout<<"Terrain edge dual="<<dual<<" case="<<scenario<<" highest="<<highest<<" root="<<c.Current().position.x<<','<<c.Current().position.z<<" clearance="<<clearance<<" planted gap="<<gap<<" error="<<error<<std::endl;
+        Check(clearance>-.0002f,"terrain edge approach penetrated the course");
+        Check(gap<.005f && error<.01f,"terrain supporting foot hovered or became unreachable");
+        if(scenario<2)Check(highest>0,"side approach failed to climb a reachable low tread");
+        if(scenario==2)Check(highest==0 && c.Current().position.z<-StairCourse::HalfWidth,"ground climbed a high platform wall");
+        if(scenario>=3)Check(turned && c.Current().position.x<0,"diagonal entry or mid-stair reversal failed");
+    }
+}
+void AuditTerrain(const AnimationRig& rig){
+    for(int fps:{30,60,120})for(float offset:{-.65f,0.f,.65f}){
+        LegIK legs(rig,"both"),other(rig,"both");CharacterLocomotion c(legs),copy(other);c.StartTerrainWalking();
+        auto spawn=c.Snapshot();spawn.position={-1.3f,0,offset};c.Restore(spawn);
+        float clearance=1,gap=0;bool saved=false;int levels=0;
+        auto tick=[&](glm::vec3 direction){c.Update(1.f/fps,direction);
+            clearance=std::min(clearance,FullShoeClearance(rig,c.Pose(),c.WalkGround()));
+            if(c.Current().stairTravel.stage==CharacterLocomotion::State::StairTravel::Steps){const auto& s=c.Current().stairControl;for(int side=0;side<2;++side)if(!s.active || side!=s.side)gap=std::max(gap,c.Stairs().supportGap[side]);}
+            levels=std::max(levels,std::min(c.Current().stairControl.levels[0],c.Current().stairControl.levels[1]));
+            if(!saved && c.Current().stairControl.active && c.Current().stairControl.elapsed>.15f){copy.Restore(c.Snapshot());Check(Difference(c.Pose(),copy.Pose())<.0002f,"terrain snapshot changed pose");saved=true;}
+        };
+        for(int i=0;i<fps*16;++i){const auto p=c.Current().position;auto d=glm::vec3(3.4f-p.x,0,offset-p.z);if(glm::length(d)>.1f)d=glm::normalize(d);else{d={};if(!c.Current().stairControl.active)break;}tick(d);}
+        std::cout<<"Terrain "<<fps<<" offset="<<offset<<" root="<<c.Current().position.x<<','<<c.Current().position.z<<" level="<<levels<<" clearance="<<clearance<<std::endl;
+        Check(saved && levels==4,"terrain route did not climb from an offset approach");
+        // A committed source-timed step can last 1.2 s, then gather. Wait for
+        // that bounded stop before measuring drift of a standing character.
+        for(int i=0;i<fps*3;++i)tick({});
+        Check(!c.Current().stairControl.active,"terrain stop did not finish its committed placement");
+        const auto stopped=c.Current().position;
+        for(int i=0;i<fps;++i)tick({});Check(glm::length(c.Current().position-stopped)<.001f,"terrain stopped feet kept moving");
+        for(int i=0;i<fps*18;++i){const auto p=c.Current().position;auto d=glm::vec3(-1.6f-p.x,0,offset-p.z);if(glm::length(d)>.1f)d=glm::normalize(d);else{d={};if(c.Current().stairTravel.stage==CharacterLocomotion::State::StairTravel::Ground && c.Current().speed<.001f)break;}tick(d);}
+        std::cout<<"Terrain return root="<<c.Current().position.x<<','<<c.Current().position.z<<" levels="<<c.Current().stairControl.levels[0]<<','<<c.Current().stairControl.levels[1]<<" clearance="<<clearance<<std::endl;
+        Check(c.Current().position.x<0 && c.Current().stairControl.levels[0]==0 && c.Current().stairControl.levels[1]==0,"terrain turn and descent failed");
+        Check(clearance>-.0002f,"terrain shoe penetrated rendered course");
+        Check(gap<.005f,"terrain support shoe hovered above its selected tread");
+    }
+}
 int main(int argc,char** argv){try{
     Check(argc>1,"asset required");const auto rig=AnimationRig::Load(argv[1]);
     if(argc>2 && std::string(argv[2])=="--descent-probe"){ProbeDescent(rig,"build/descent-contact-probe.csv");ProbeDescent(rig,nullptr,true);return 0;}
     if(argc>2 && std::string(argv[2])=="--acceptance"){AuditInterruptions(rig,argc>3?argv[3]:nullptr);return 0;}
     if(argc>2 && std::string(argv[2])=="--continuous"){AuditContinuous(rig);return 0;}
     if(argc>2 && std::string(argv[2])=="--free-navigation"){AuditFreeNavigation(rig);return 0;}
+    if(argc>2 && std::string(argv[2])=="--terrain"){AuditTerrain(rig);return 0;}
+    if(argc>2 && std::string(argv[2])=="--terrain-body"){AuditTerrainBody(rig);return 0;}
+    if(argc>2 && std::string(argv[2])=="--terrain-release"){AuditTerrainRelease(rig);return 0;}
+    if(argc>2 && std::string(argv[2])=="--terrain-edges"){AuditTerrainEdges(rig);return 0;}
     if(argc>2 && std::string(argv[2])=="--platform"){AuditPlatform(rig);return 0;}
     if(argc>2 && std::string(argv[2])=="--handling"){AuditHandling(rig,false,argc>3?argv[3]:nullptr);return 0;}
     if(argc>2 && std::string(argv[2])=="--handling-baseline"){AuditHandling(rig,true,argc>3?argv[3]:nullptr);return 0;}

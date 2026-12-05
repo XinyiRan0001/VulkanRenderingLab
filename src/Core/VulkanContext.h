@@ -97,7 +97,7 @@ public:
     void SetStopCorrectionLimits(float ankle,float degrees);
     void StartStairCourse(bool ik=true);
     void StartManualStairCourse(bool ik=true);
-    void StartContinuousStairCourse(bool ik=true);
+    void StartContinuousStairCourse(bool ik=true,bool terrain=true);
     void SeekStairCourse(float seconds);
     void SetStairToeOff(bool enabled);
     void SetStairInspectionView(bool side);

@@ -4375,7 +4375,7 @@ void VulkanContext::SetAuthoredWalking(bool enabled){
 }
 void VulkanContext::StartStairCourse(bool ik){if(m_CharacterControl){m_CharacterControl->StartStairs(ik);m_AnimationControls.playing=true;m_AnimationControls.discontinuity=true;ResetWorkbenchCamera();}}
 void VulkanContext::StartManualStairCourse(bool ik){if(m_CharacterControl){m_CharacterControl->StartManualStairs(ik);m_AnimationControls.playing=true;m_AnimationControls.discontinuity=true;ResetWorkbenchCamera();}}
-void VulkanContext::StartContinuousStairCourse(bool ik){if(m_CharacterControl){m_CharacterControl->StartContinuousStairs(ik);m_AnimationControls.playing=true;m_AnimationControls.discontinuity=true;ResetWorkbenchCamera();}}
+void VulkanContext::StartContinuousStairCourse(bool ik,bool terrain){if(m_CharacterControl){if(terrain)m_CharacterControl->StartTerrainWalking(ik);else m_CharacterControl->StartContinuousStairs(ik);m_AnimationControls.playing=true;m_AnimationControls.discontinuity=true;ResetWorkbenchCamera();}}
 void VulkanContext::SetStairToeOff(bool enabled){
     if(!m_CharacterControl)return;
     m_CharacterControl->SetStairToeOff(enabled);m_AnimationControls.playing=false;m_AnimationControls.discontinuity=true;

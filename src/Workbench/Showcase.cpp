@@ -42,7 +42,7 @@ const std::array<ShowcasePreset,ShowcaseCount> Presets{{
     ,{"Stair ascent",
      "Walk in from flat ground, climb, turn and descend back into walking. Compare isolated stair control and scripted IK.",
      "assets/models/character/final.glb","Idle",true,false,false,0,-35,18,{{
-         {"Foot placement IK","Walk + stairs automatically transfers actual foot contacts at the bottom. Replay compares IK on/off.","Entry brakes and adjusts the stride. Fixed course; no mid-stair turning or general navigation.",ShowcaseTechnique::StairIk},
+         {"Foot placement IK","Walk + stairs searches for supported foot placements, including offset approaches and turns on treads. Replay compares IK on/off.","Kinematic surface queries on this course. High walls and unsafe drops are blocked; no arbitrary mesh navigation or whole-body collision.",ShowcaseTechnique::StairIk},
          {"Tread contact shading","Inspect the contacts against the matte treads.","Manual contact queries include the deformed shoe triangles on this fixed course.",ShowcaseTechnique::AmbientOcclusion},
          {"Stair shadows","Compare shadow contribution during the ascent.","No cloth or whole-body collision.",ShowcaseTechnique::Shadows}
      }},10.f/24.f,1.875f}

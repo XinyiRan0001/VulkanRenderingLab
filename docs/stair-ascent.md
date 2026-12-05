@@ -6,7 +6,61 @@ Open **Stair ascent** in the workbench sidebar, or run:
 .\build\Release\VulkanRenderingLab.exe --workbench-stairs
 ```
 
-**Walk + stairs** is the default, with free camera-relative ground movement and automatic bottom entrance recognition. See [free ground movement](#free-ground-movement-and-entrance-recognition) for controls and limitations. The isolated manual controller and the scripted replay remain available; the following sections describe the replay and its inspection tools.
+**Walk + stairs** is the default. Camera-relative arrow keys request movement across reachable surfaces, without a designated entrance or a required heading. The isolated manual controller and scripted replay remain available. The earlier entrance-based controller is retained for historical regression recordings, described later in this document.
+
+## Free terrain walking
+
+On flat ground, movement uses the existing authored `walking` gait and its start/stop planner. When approaching solid course geometry, the controller transfers the actual contacts and incoming velocity into a surface-based placement planner. A short pose blend runs while the first placement advances; it does not stop/gather the ground gait before entering the stairs. The first landing continues the airborne foot forward. Regular placement timing follows the authored phase interval; tread stride is shorter, while flat ground and the platform retain the source stride. This works across the width of the stairs, with diagonal approaches and access from the low tread's sides. A completed ground exit returns to the authored gait; it does not use `walkingEntry` or `walkingIdle`.
+
+Each placement searches the ground patches and tread rectangles shared with the rendered course definition. A rotated envelope of all shoe vertices must fit inside a patch with a margin. The next foot is planned relative to the planted foot, with limits on step length, support separation and crossing the leg chains. Landing height is at most one riser above or below the support foot; the trailing foot may move two risers in a normal alternating stride. High side walls and large drops therefore do not become walkable just because they have a top surface.
+
+Steering is accepted on every surface, including intermediate treads. Sharp direction changes use successive foot placements with bounded heading changes instead of rotating planted shoes in place. Release finishes the committed placement, then gathers the trailing foot onto the supporting tread when a safe placement fits. It does not hold a split-level stride indefinitely. The complete authored walking skeleton is the base: pelvis, legs, arms, hair and garment share one phase. Foot advance and lift follow source curves, with smooth swept-footprint clearance envelopes around risers. Two-bone IK adapts the contacts, preserving and smoothing the source knee bend direction. Complete deformed shoe vertices and triangles are checked again after IK. This remains kinematic adaptation, without motion matching or physical balance.
+
+Surface patches currently describe this known course. Arbitrary imported meshes, jumps, climbing high walls, cloth collision and a whole-body collision capsule are not implemented. Tight turns can be blocked when the complete shoe cannot fit a supported patch. The former painted entrance markers have been removed.
+
+`TerrainLocomotionTests` covers offset ascent, stops, turns, descent and snapshot reconstruction at 30/60/120 Hz. `TerrainEdgeTests` covers both low-tread side approaches, a blocked high wall, diagonal entry and reversal on intermediate treads with linear and dual-quaternion skinning. Render the same terrain controller with:
+
+```powershell
+.\build\Release\VulkanRenderingLab.exe --workbench-stairs-review --review-terrain-walk --review-view rear-oblique --review-keyframes --review-skinning-only --frames 2400 --width 1280 --height 800 --capture build/terrain-walk/oblique
+```
+
+The motion CSV, selected frames and GPU skinning diagnostics are emitted alongside the capture. Automated inputs verify the controller and rendered skinning; they bypass UI keyboard capture and do not certify real keyboard routing or the naturalness of every movement.
+
+Run `python tools/analyze-terrain-walk.py build/terrain-walk/oblique --frames 2400 --authored-walking` after the recording to check completion, planted-foot gap, full shoe clearance, ankle reach, GPU skinning verification and Vulkan validation. These checks include supporting feet, rather than accepting a collision correction that simply lifts the shoe above its intended tread.
+
+### Whole-body transitions and standing balance
+
+`final.glb` lists many children before their parents. Transition blending therefore composes local transforms by visiting each parent first; iterating the imported node array directly can attach a child to its parent's destination transform instead of its blended transform. This breaks the body and garment hierarchy during entry, exit and the next walking start, even when the shoes remain above the terrain.
+
+Standing preserves the hip-to-ankle offset of the original `walking` frame 0 (approximately 0.172 model units), rather than forcing the pelvis directly over the ankle midpoint. Ground height is calibrated from that same source pose. Complete-shoe fitting can change ankle targets after the initial IK solve, so the final targets also recheck both legs' reachable radii with one shared pelvis height. This prevents diagonal reversals from forcing an ankle beyond the leg's reach.
+
+`TerrainBodyTests` exercises ascent, a sustained platform stop, descent, ground stopping and another start/ascent. It checks attachment lengths, source cadence and equality of non-leg local transforms to the shared authored sample. Standing hip offset must remain within 0.04 model units of the original walking reference. These checks complement clearance and GPU skinning comparisons: agreement between CPU and GPU skinning alone does not establish that the CPU pose is valid.
+
+The rendered full-body route adds a lateral start after returning to ground:
+
+```powershell
+New-Item -ItemType Directory -Force -Path build/terrain-body-fix | Out-Null
+.\build\Release\VulkanRenderingLab.exe --workbench-stairs-review --review-terrain-body --review-view side --review-keyframes --review-skinning-only --frames 2400 --width 1600 --height 1000 --capture build/terrain-body-fix/side
+python tools/analyze-terrain-walk.py build/terrain-body-fix/side --frames 2400 --authored-walking
+```
+
+### Release during descent and continuous entry
+
+`TerrainReleaseTests` releases both legs at three swing phases at 30/60/120 Hz, with an additional dual-quaternion pass at 60 Hz (24 cases). It requires both feet to settle on the same tread, a short fore/aft stance, the authored standing hip offset, grounded shoes and a full-model vertex comparison against raw `walking` frame 0 in a common body frame. This catches the previously missed case of releasing halfway down, rather than only stopping at the platform or after the ground exit. The test also checks that entry has no stationary handoff and that the rendered pelvis does not pull backward.
+
+Shoe collision fitting can move the final ankles away from their planned positions. During gathering, body placement therefore follows those final ankles while preserving the source standing offset, followed by a shared reach solve and shoe recheck. Standing height recovers after the swing's reach margin relaxes. Horizontal body paths retain incoming velocity and connect consecutive placements with matching endpoint velocities; entry no longer spends a tick solely changing controllers.
+
+Record the specific middle-of-descent release, continue downstairs, then start laterally:
+
+```powershell
+New-Item -ItemType Directory -Force -Path build/terrain-stop-fix | Out-Null
+.\build\Release\VulkanRenderingLab.exe --workbench-stairs-review --review-terrain-stop --review-view side --review-keyframes --review-skinning-only --frames 2400 --width 1600 --height 1000 --capture build/terrain-stop-fix/side
+python tools/analyze-terrain-walk.py build/terrain-stop-fix/side --frames 2400 --authored-walking --descent-stop
+```
+
+## Scripted replay and inspection
+
+The sections below describe retained legacy/manual diagnostics. Their neutral-leg construction and independently fitted arm phase do not apply to the default **Walk + stairs**, which preserves one full-body authored phase. An arm-position sign statistic from a generated gait is not used to retime the original arms independently.
 
 The fixed course has four treads, each 0.16 model units high and 0.56 deep. The tread depth was increased after complete-shoe measurements showed the old 0.42 depth was shorter than the roughly 0.467-unit shoes. A shared course definition drives geometry and sampled shoe clearance queries. The controller plans five alternating foot movements: four ascending landings, then bringing the trailing foot to the top tread. The approximately 4.50-second replay settles into Idle at the top. Replay / IK on and Replay / IK off restart the same planned body path for comparison.
 
@@ -72,6 +126,8 @@ Input requests a discrete placement on a tread rather than advancing the old asc
 The controller queries the same four-tread height surface as rendering. It lifts the shoe before horizontal motion and lowers it after clearing the riser; ankle targets include the shoe envelope. The body moves between support midpoints, delays lowering during descent and respects leg reach. This is kinematic placement on a known course, not physical balance, general navigation or arbitrary terrain traversal. Manual mode uses flat shoe bases; the scripted forefoot-roll diagnostic remains available in replay.
 
 ### Continuous walking at the bottom
+
+The following continuous-control subsections describe the retained **historical entrance-based controller**, used by `--review-continuous-stairs`, `--review-free-navigation`, `--review-platform-walk` and `--review-handling`. They are not the default interactive **Walk + stairs** mode; see [Free terrain walking](#free-terrain-walking) above. Green entrance markings mentioned in these historical recordings have since been removed.
 
 **Walk + stairs** starts 1.8 model units before the course, using the existing authored `walking` gait with ground-contact adaptation. Arrow keys provide camera-relative planar movement throughout this mode. Walk freely around the shared ground and staircase; face the green bottom corridor and move toward it to enter. On the treads, input is projected along the stair direction. The final placement transfers to free upper-platform walking; face the upper opening to descend. Moving downstairs returns to free ground walking. Reset retains continuous mode, while Manual up / down and Replay explicitly select the independent diagnostics with their original inputs.
 

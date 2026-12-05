@@ -118,6 +118,9 @@ int main(int argc, char **argv)
         bool stairFlatFoot=false,reviewFootLock=false,reviewStartStop=false,reviewTurnStop=false,reviewSourceClip=false,reviewPhaseStop=false,reviewManualStairs=false,reviewStairTurn=false,reviewSkinningOnly=false,reviewKeyframes=false,reviewStairAcceptance=false;
         int reviewView=0;
         bool reviewContinuousStairs=false;
+        bool reviewTerrainWalk=false;
+        bool reviewTerrainBody=false;int reviewBodyStage=0,reviewBodyPause=0;
+        bool reviewTerrainStop=false;int reviewStopStage=0,reviewStopFrames=0;
         bool reviewHandling=false;
         bool reviewPlatformWalk=false;
         int reviewPlatformStage=0,reviewPlatformFrames=0;
@@ -227,6 +230,9 @@ int main(int argc, char **argv)
             if(option=="--review-stair-turn"){reviewManualStairs=reviewStairTurn=true;continue;}
             if(option=="--review-stair-acceptance"){reviewManualStairs=reviewStairAcceptance=true;continue;}
             if(option=="--review-continuous-stairs"){reviewContinuousStairs=true;continue;}
+            if(option=="--review-terrain-walk"){reviewContinuousStairs=reviewTerrainWalk=true;continue;}
+            if(option=="--review-terrain-body"){reviewContinuousStairs=reviewTerrainWalk=reviewTerrainBody=true;continue;}
+            if(option=="--review-terrain-stop"){reviewContinuousStairs=reviewTerrainWalk=reviewTerrainStop=true;continue;}
             if(option=="--review-handling"){reviewContinuousStairs=reviewHandling=true;continue;}
             if(option=="--review-platform-walk"){reviewContinuousStairs=reviewPlatformWalk=true;continue;}
             if(option=="--review-free-navigation"){reviewContinuousStairs=reviewFreeNavigation=true;continue;}
@@ -887,7 +893,7 @@ int main(int argc, char **argv)
                 if(motionReview==1){result->SetPhaseStopping(false);result->SetAuthoredFootLock(reviewFootLock);if(!reviewFootLock)result->SetContactLabels(false);result->SetPhaseStopping(reviewPhaseStop);}
                 if(reviewSourceClip)result->StartWalkSourcePreview();
                 if(reviewManualStairs)result->StartManualStairCourse(true);
-                if(reviewContinuousStairs)result->StartContinuousStairCourse(true);
+                if(reviewContinuousStairs)result->StartContinuousStairCourse(true,reviewTerrainWalk);
             }
             if(workbenchSmoke && result->Playback()) { result->SetAnimationTime(.5f); result->Playback()->playing=false; }
             return result;
@@ -985,12 +991,33 @@ int main(int argc, char **argv)
                 if(reviewManualStairs)context->SetCharacterControlInput(frames>=24 && frames<240?glm::vec3(1,0,0):frames>=300 && frames<540?glm::vec3(-1,0,0):glm::vec3(0));
                 if(reviewStairTurn)context->SetCharacterControlInput((frames>=24 && frames<240) || (frames>=630 && frames<1000)?glm::vec3(1,0,0):frames>=270 && frames<590?glm::vec3(0,0,-1):glm::vec3(0));
                 if(reviewStairAcceptance)context->SetCharacterControlInput((frames>=24 && frames<240) || (frames>=660 && frames<720) || (frames>=940 && frames<1190)?glm::vec3(1,0,0):(frames>=270 && frames<350) || (frames>=420 && frames<620)?glm::vec3(0,0,-1):frames>=810 && frames<840?glm::vec3(-1,0,0):glm::vec3(0));
-                if(reviewContinuousStairs){
+                if(reviewContinuousStairs && !reviewTerrainWalk){
                     const auto& state=context->CharacterController()->Current();const auto& stair=state.stairControl;
                     if(reviewContinuousStage==0 && state.stairs && stair.levels[0]==StairCourse::Count && stair.levels[1]==StairCourse::Count && !stair.active)reviewContinuousStage=1;
                     if(reviewContinuousStage==1 && std::abs(stair.sector)==4 && !stair.active && !stair.turnPair)reviewContinuousStage=2;
                     if(reviewContinuousStage==2 && state.stairTravel.exits && state.stairTravel.stage==CharacterLocomotion::State::StairTravel::Ground && ++reviewGroundFrames>120)reviewContinuousStage=3;
                     context->SetCharacterControlInput(frames<24 || reviewContinuousStage==3?glm::vec3(0):reviewContinuousStage==0?glm::vec3(1,0,0):glm::vec3(-1,0,0));
+                }
+                if(reviewTerrainWalk){
+                    const auto& state=context->CharacterController()->Current();
+                    const auto target=frames<780?glm::vec3(3.3f,0,.55f):glm::vec3(-1.6f,0,-.35f);
+                    auto delta=target-state.position;delta.y=0;
+                    context->SetCharacterControlInput(frames<24 || (frames>=700 && frames<780) || glm::length(delta)<.12f?glm::vec3(0):glm::normalize(delta));
+                }
+                if(reviewTerrainBody){
+                    const auto& state=context->CharacterController()->Current();const auto& stair=state.stairControl;
+                    if(reviewBodyStage==0 && stair.levels[0]==4 && stair.levels[1]==4 && !stair.active){reviewBodyStage=1;reviewBodyPause=0;}
+                    if(reviewBodyStage==2 && state.stairTravel.exits && state.stairTravel.stage==CharacterLocomotion::State::StairTravel::Ground){reviewBodyStage=3;reviewBodyPause=0;}
+                    if((reviewBodyStage==1 || reviewBodyStage==3 || reviewBodyStage==4) && ++reviewBodyPause>=180){++reviewBodyStage;reviewBodyPause=0;}
+                    context->SetCharacterControlInput(frames<24?glm::vec3(0):reviewBodyStage==0?glm::vec3(1,0,0):reviewBodyStage==2?glm::vec3(-1,0,0):reviewBodyStage==4?glm::vec3(0,0,1):glm::vec3(0));
+                }
+                if(reviewTerrainStop){
+                    const auto& state=context->CharacterController()->Current();const auto& stair=state.stairControl;
+                    if(reviewStopStage==0 && stair.levels[0]==4 && stair.levels[1]==4 && !stair.active){reviewStopStage=1;reviewStopFrames=0;}
+                    if(reviewStopStage==2 && stair.active && stair.goal.y<stair.start.y-.01f && stair.elapsed/stair.stepDuration>=.5f){reviewStopStage=3;reviewStopFrames=0;}
+                    if(reviewStopStage==4 && state.stairTravel.exits && state.stairTravel.stage==CharacterLocomotion::State::StairTravel::Ground){reviewStopStage=5;reviewStopFrames=0;}
+                    if((reviewStopStage==1 || reviewStopStage==3 || reviewStopStage==5 || reviewStopStage==6) && ++reviewStopFrames>=180){++reviewStopStage;reviewStopFrames=0;}
+                    context->SetCharacterControlInput(frames<24?glm::vec3(0):reviewStopStage==0?glm::vec3(1,0,0):reviewStopStage==2 || reviewStopStage==4?glm::vec3(-1,0,0):reviewStopStage==6?glm::vec3(0,0,1):glm::vec3(0));
                 }
                 if(reviewFreeNavigation){
                     const auto& state=context->CharacterController()->Current();
@@ -1191,7 +1218,7 @@ int main(int argc, char **argv)
             if (renderdocCapture && frames == 0)
                 renderdoc->TriggerCapture();
 #endif
-            if(reviewKeyframes){const std::vector<int> selected=reviewHandling?std::vector<int>{0,30,45,60,90,120,180,240,300,360,450,510,600,720,840,1079}:reviewPlatformWalk?std::vector<int>{0,240,360,480,600,720,840,960,1080,1200,1320,1440,1560,1800,2100,2699}:reviewFreeNavigation?std::vector<int>{0,120,240,360,480,600,720,900,1080,1260,1440,1620,1800,2100,2400,3299}:reviewContinuousStairs?std::vector<int>{0,60,120,180,240,300,360,420,540,660,780,900,1020,1140,1260,1799}:reviewStairAcceptance?std::vector<int>{0,240,330,360,380,450,590,730,790,850,920,1000,1050,1100,1180,1199}:std::vector<int>{0,240,330,380,430,480,590,710,740,780,820,860,905,1019};if(std::find(selected.begin(),selected.end(),frames)!=selected.end())context->CaptureNextFrame(capturePath+".frame"+std::to_string(frames)+".png");}
+            if(reviewKeyframes){const std::vector<int> selected=reviewTerrainStop?std::vector<int>{0,60,120,180,240,360,480,600,720,900,1080,1260,1440,1620,1800,2399}:reviewHandling?std::vector<int>{0,30,45,60,90,120,180,240,300,360,450,510,600,720,840,1079}:reviewPlatformWalk?std::vector<int>{0,240,360,480,600,720,840,960,1080,1200,1320,1440,1560,1800,2100,2699}:reviewFreeNavigation?std::vector<int>{0,120,240,360,480,600,720,900,1080,1260,1440,1620,1800,2100,2400,3299}:reviewContinuousStairs?std::vector<int>{0,60,120,180,240,300,360,420,540,660,780,900,1020,1140,1260,1799}:reviewStairAcceptance?std::vector<int>{0,240,330,360,380,450,590,730,790,850,920,1000,1050,1100,1180,1199}:std::vector<int>{0,240,330,380,430,480,590,710,740,780,820,860,905,1019};if(std::find(selected.begin(),selected.end(),frames)!=selected.end())context->CaptureNextFrame(capturePath+".frame"+std::to_string(frames)+".png");}
             if (captureEveryFrame)
                 context->CaptureNextFrame(capturePath + ".frame" + std::to_string(frames) + ".png");
             if (!capturePath.empty() && captureFrame > 1 && frames + 1 == captureFrame)

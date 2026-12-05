@@ -3,6 +3,7 @@
 #include "StairCourse.h"
 #include "StairShoeCollision.h"
 #include "StairNavigation.h"
+#include "TerrainFootsteps.h"
 #include <map>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -122,24 +123,33 @@ void CharacterLocomotion::Reset(){
     m_State.gatherFeet=saved.gatherFeet;
     m_State.manualStairs=saved.manualStairs;
     if(!m_State.stairs)m_State.manualStairs=false;
-    if(saved.stairTravel.enabled){StartContinuousStairs(saved.stairsIK);return;}
+    if(saved.stairTravel.enabled){if(saved.stairTravel.terrain)StartTerrainWalking(saved.stairsIK);else StartContinuousStairs(saved.stairsIK);return;}
     for(size_t i=0;i<2;++i)m_State.feet[i].contact=Ideal(i,{},0);
     Evaluate(true);
 }
 void CharacterLocomotion::Restore(const State& state){
     const auto& travel=state.stairTravel;
+    if(!std::isfinite(travel.sourceGround))throw std::runtime_error("Invalid authored terrain ground calibration");
+    if((travel.terrain && (!travel.enabled || travel.platform || travel.stage>State::StairTravel::Exit)) ||
+       !std::isfinite(travel.swingHeight) || std::abs(travel.swingHeight)>std::abs(WalkGround())+StairCourse::PlatformHeight+1.f)
+        throw std::runtime_error("Invalid terrain swing snapshot");
     if(travel.stage<State::StairTravel::Ground || travel.stage>State::StairTravel::DescentApproach || !std::isfinite(travel.elapsed) || travel.elapsed<0 || travel.elapsed>.3501f || !std::isfinite(travel.groundHeading) || !FiniteIk(travel.fromBody) ||
        (travel.enabled && (!state.authored || state.loopPreview || state.routeMode || state.phaseStopping || state.stairs!=(travel.stage==State::StairTravel::Entry || travel.stage==State::StairTravel::Steps) || state.manualStairs!=state.stairs)) ||
        (travel.enabled && (((travel.stage==State::StairTravel::Platform || travel.stage==State::StairTravel::DescentApproach) && !travel.platform) || (travel.platform && travel.stage!=State::StairTravel::Platform && travel.stage!=State::StairTravel::DescentApproach && travel.stage!=State::StairTravel::Exit))) ||
        ((travel.stage==State::StairTravel::Entry || travel.stage==State::StairTravel::Exit) && (!travel.enabled || travel.fromLocals.size()!=m_Legs.m_Rig.nodes.size())))throw std::runtime_error("Invalid continuous stair snapshot");
     for(const auto& matrix:travel.fromLocals)for(int c=0;c<4;++c)for(int r=0;r<4;++r)if(!std::isfinite(matrix[c][r]))throw std::runtime_error("Invalid stair transfer pose");
+    if(!travel.fromLocals.empty() && travel.fromLocals.size()!=m_Legs.m_Rig.nodes.size())throw std::runtime_error("Invalid moving stair transfer snapshot");
     for(const auto& matrix:travel.fromFeet)for(int c=0;c<4;++c)for(int r=0;r<4;++r)if(!std::isfinite(matrix[c][r]))throw std::runtime_error("Invalid stair transfer foot");
     if(state.manualStairs){const auto& s=state.stairControl;
+        if(!std::isfinite(s.clipStart) || !std::isfinite(s.clipSpan) || s.clipStart<0 || s.clipStart>=1 || s.clipSpan<0 || s.clipSpan>1)throw std::runtime_error("Invalid authored terrain phase");
+        if(!std::isfinite(s.gaitScale) || s.gaitScale<0 || s.gaitScale>1)throw std::runtime_error("Invalid authored stride scale");
+        for(const auto times:s.surfaceTimes)if(!std::isfinite(times.x) || !std::isfinite(times.y) || times.x< -1 || times.y>1)throw std::runtime_error("Invalid terrain clearance interval");
+        if(!FiniteIk(s.bodyVelocity) || !FiniteIk(s.bodyStartVelocity) || !FiniteIk(s.bodyGoalVelocity))throw std::runtime_error("Invalid terrain body velocity");
         if(s.descentDrops<0 || s.descentDrops>StairCourse::Count)throw std::runtime_error("Invalid descent edge plan");
         for(float t:s.descentTimes)if(!std::isfinite(t) || t<0 || t>.61f)throw std::runtime_error("Invalid descent edge time");
-        if(s.sector< -4 || s.sector>4 || s.sectorGoal< -4 || s.sectorGoal>4 || s.sectorNext< -4 || s.sectorNext>4 || s.turnLatch< -1 || s.turnLatch>1 || s.turnLeg<0 || s.turnLeg>1 || s.kind<0 || s.kind>3 || !std::isfinite(s.heading) || !std::isfinite(s.headingStart) || !std::isfinite(s.headingGoal) || !std::isfinite(s.footStartYaw) || !std::isfinite(s.footGoalYaw) || !std::isfinite(s.stepDuration) || s.stepDuration<0 || s.stepDuration>StairCourse::StepSeconds+.0001f || (s.active && (s.stepDuration<.3f || s.elapsed>s.stepDuration+.0001f)) || (s.turnPair && (s.levels[0]!=StairCourse::Count || s.levels[1]!=StairCourse::Count)))throw std::runtime_error("Invalid stair turn plan");
+        if(s.sector< -4 || s.sector>4 || s.sectorGoal< -4 || s.sectorGoal>4 || s.sectorNext< -4 || s.sectorNext>4 || s.turnLatch< -1 || s.turnLatch>1 || s.turnLeg<0 || s.turnLeg>1 || s.kind<0 || s.kind>3 || !std::isfinite(s.heading) || !std::isfinite(s.headingStart) || !std::isfinite(s.headingGoal) || !std::isfinite(s.footStartYaw) || !std::isfinite(s.footGoalYaw) || !std::isfinite(s.stepDuration) || s.stepDuration<0 || s.stepDuration>(travel.terrain?1.2f:StairCourse::StepSeconds)+.0001f || (s.active && (s.stepDuration<.3f || s.elapsed>s.stepDuration+.0001f)) || (s.turnPair && (s.levels[0]!=StairCourse::Count || s.levels[1]!=StairCourse::Count)))throw std::runtime_error("Invalid stair turn plan");
         for(float yaw:s.footYaw)if(!std::isfinite(yaw) || std::abs(yaw)>Pi+.0001f)throw std::runtime_error("Invalid stair shoe heading");
-        if(!state.stairs || !s.initialized || s.side<0 || s.side>1 || s.next<0 || s.next>1 || (s.direction!=1 && s.direction!=-1) || s.target<0 || s.target>StairCourse::Count || !std::isfinite(s.elapsed) || s.elapsed<0 || s.elapsed>StairCourse::StepSeconds || !std::isfinite(s.clock) || s.clock<0 || !std::isfinite(s.blend) || s.blend<0 || s.blend>1 || !FiniteIk(s.start) || !FiniteIk(s.goal) || !FiniteIk(s.bodyStart) || !FiniteIk(s.bodyGoal))throw std::runtime_error("Invalid manual stair snapshot");
+        if(!state.stairs || !s.initialized || s.side<0 || s.side>1 || s.next<0 || s.next>1 || (s.direction!=1 && s.direction!=-1) || s.target<0 || s.target>StairCourse::Count || !std::isfinite(s.elapsed) || s.elapsed<0 || s.elapsed>(travel.terrain?1.2f:StairCourse::StepSeconds) || !std::isfinite(s.clock) || s.clock<0 || !std::isfinite(s.blend) || s.blend<0 || s.blend>1 || !FiniteIk(s.start) || !FiniteIk(s.goal) || !FiniteIk(s.bodyStart) || !FiniteIk(s.bodyGoal))throw std::runtime_error("Invalid manual stair snapshot");
         for(size_t side=0;side<2;++side)if(s.levels[side]<0 || s.levels[side]>StairCourse::Count || !FiniteIk(s.contacts[side]))throw std::runtime_error("Invalid manual stair contact");
     }
     const auto& phase=state.phaseStop;
@@ -206,7 +216,7 @@ void CharacterLocomotion::Restore(const State& state){
         if(!FiniteIk(lock.bendDirection) || (lock.bendValid && std::abs(glm::length(lock.bendDirection)-1.f)>.001f) || !std::isfinite(lock.groundLift) || lock.groundLift<0 || lock.groundLift>m_Legs.m_Length*2 || !std::isfinite(lock.heading) || !FiniteIk(lock.anchor) || !std::isfinite(lock.weight) || lock.weight<0 || lock.weight>1 || (lock.valid && lock.vertex>=(state.stairTravel.enabled?m_StairShoeVertices[side]:m_ShoeVertices[side]).size()))throw std::runtime_error("Invalid foot lock snapshot");
     }
     m_IdleClip=idleClip;m_WalkClip=walkClip;m_State=state;if(state.stairs)CalibrateStairArmPhase();Evaluate(true);
-    if(travel.enabled && (travel.stage==State::StairTravel::Entry || travel.stage==State::StairTravel::Exit))ApplyStairTransfer();
+    if(travel.enabled && (travel.stage==State::StairTravel::Entry || travel.stage==State::StairTravel::Exit || (travel.terrain && !travel.fromLocals.empty())))ApplyStairTransfer();
 }
 void CharacterLocomotion::Update(float seconds,glm::vec3 direction,bool ik){
     if(!std::isfinite(seconds) || seconds<0 || !FiniteIk(direction))throw std::runtime_error("Invalid locomotion input");
@@ -969,7 +979,13 @@ void CharacterLocomotion::StartContinuousStairs(bool ik){
     m_State.stairTravel.enabled=true;
     CalibrateWalkStride();ClearFootLocks();EvaluateAuthored();
 }
+void CharacterLocomotion::StartTerrainWalking(bool ik){
+    StartContinuousStairs(ik);m_State.stairTravel.terrain=true;
+    const auto reference=m_Legs.m_Rig.Sample(m_WalkClip,0,false);
+    m_State.stairTravel.sourceGround=(ShoeMinimum(reference,0)+ShoeMinimum(reference,1))*.5f;
+}
 glm::vec3 CharacterLocomotion::ConstrainTravel(glm::vec3 from,glm::vec3 to) const{
+    if(m_State.stairTravel.terrain)return to;
     if(m_State.stairTravel.platform)return StairNavigation::PlatformClamp(to);
     return m_State.stairTravel.entryAvailable?to:StairNavigation::Slide(from,to);
 }
@@ -997,13 +1013,22 @@ void CharacterLocomotion::BeginStairWalkTransfer(bool platform){
     EvaluateAuthored();ApplyStairTransfer();
 }
 void CharacterLocomotion::BeginWalkStairTransfer(bool descending){
+    const float incomingSpeed=m_State.speed;
     auto& travel=m_State.stairTravel;CaptureStairTransfer();travel.stage=State::StairTravel::Entry;travel.platform=false;
     if(descending)++travel.descents;else ++travel.entries;
     m_State.stairs=true;m_State.manualStairs=true;m_State.authoredFootLock=false;m_State.groundOffset=0;
     m_State.start={};m_State.stop={};m_State.phaseStop={};ClearFootLocks();m_State.speed=0;
     auto& s=m_State.stairControl;s={};s.initialized=true;s.heading=descending?Pi:0;s.sector=descending?4:0;s.sectorGoal=s.sector;s.sectorNext=s.sector;s.footYaw={s.heading,s.heading};s.direction=descending?-1:1;
+    if(travel.terrain){s.heading=m_State.yaw;s.footYaw={s.heading,s.heading};s.bodyVelocity=glm::vec3(std::cos(s.heading),0,-std::sin(s.heading))*incomingSpeed;s.blend=m_State.walkBlend;}
     for(size_t side=0;side<2;++side){ShoeMinimum(Pose(),side,&s.contacts[side]);s.contacts[side].y=WalkGround()+(descending?StairCourse::PlatformHeight:0);s.levels[side]=descending?StairCourse::Count:0;}
     s.next=(s.contacts[0].x<s.contacts[1].x)==!descending?0:1;
+    if(travel.terrain){
+        // Continue the current gait, including an airborne foot. The incoming
+        // pose blends while the placement controller advances, never at rest.
+        for(size_t side=0;side<2;++side)ShoeMinimum(Pose(),side,&s.contacts[side]);
+        if(std::abs(s.contacts[0].y-s.contacts[1].y)>.015f)s.next=s.contacts[0].y>s.contacts[1].y?0:1;
+        travel.stage=State::StairTravel::Steps;
+    }
     EvaluateStairs();ApplyStairTransfer();
 }
 void CharacterLocomotion::CaptureStairTransfer(){
@@ -1013,10 +1038,25 @@ void CharacterLocomotion::CaptureStairTransfer(){
     for(size_t side=0;side<2;++side)transfer.fromFeet[side]=pose.world[m_Legs.Leg(side).m_Foot];
 }
 void CharacterLocomotion::ApplyStairTransfer(){
-    const auto& transfer=m_State.stairTravel;const float weight=Smooth(transfer.elapsed/.35f);
+    const auto& transfer=m_State.stairTravel;
+    const bool movingEntry=transfer.terrain && transfer.stage==State::StairTravel::Steps;
+    const float weight=Smooth(transfer.elapsed/(movingEntry?.18f:.35f));
     auto pose=Pose();const auto destination=pose.world;std::array<glm::mat4,2> feet;
     for(size_t side=0;side<2;++side)feet[side]=MixTransform(transfer.fromFeet[side],destination[m_Legs.Leg(side).m_Foot],weight);
-    for(size_t n=0;n<pose.world.size();++n){const int parent=m_Legs.m_Rig.nodes[n].parent;const auto local=parent<0?destination[n]:glm::inverse(destination[parent])*destination[n];const auto mixed=MixTransform(transfer.fromLocals[n],local,weight);pose.world[n]=parent<0?mixed:pose.world[parent]*mixed;}
+    // Imported nodes need not be ordered parent first (final.glb is mostly
+    // child first). Compose against the blended parent, never its destination.
+    std::vector<bool> ready(pose.world.size(),false);
+    std::function<void(size_t)> compose=[&](size_t n){
+        if(ready[n])return;
+        const int parent=m_Legs.m_Rig.nodes[n].parent;
+        const auto local=parent<0?destination[n]:glm::inverse(destination[parent])*destination[n];
+        auto from=transfer.fromLocals[n];
+        if(parent<0 && movingEntry)from=glm::translate(glm::mat4(1),m_State.position-transfer.fromBody)*from;
+        const auto mixed=MixTransform(from,local,weight);
+        if(parent>=0)compose(size_t(parent));
+        pose.world[n]=parent<0?mixed:pose.world[parent]*mixed;ready[n]=true;
+    };
+    for(size_t n=0;n<pose.world.size();++n)compose(n);
     SolveTransitionFeet(pose,feet,1.f);m_Legs.m_Rig.RefreshPalettes(pose);
     // Local-pose blending changes mixed calf/ankle skinning even when both
     // endpoint foot targets are valid. Validate the resulting shoe again.
@@ -1040,6 +1080,7 @@ void CharacterLocomotion::TickStairTravel(float dt,glm::vec3 input){
         if(travel.elapsed>=.35f){travel.stage=travel.stage==Travel::Entry?Travel::Steps:travel.platform?Travel::Platform:Travel::Ground;travel.fromLocals.clear();}
         return;
     }
+    if(travel.terrain){TickTerrainTravel(dt,input);return;}
     if(travel.stage==Travel::Steps){
         auto& s=m_State.stairControl;
         glm::vec3 placement{};
@@ -1078,6 +1119,196 @@ void CharacterLocomotion::TickStairTravel(float dt,glm::vec3 input){
     for(size_t side=0;side<2;++side)for(size_t v=0;v<ShoeVertices(side).size();++v)if(std::abs(ShoeVertexPoint(Pose(),side,v).z)>StairCourse::HalfWidth-.08f)fits=false;
     if(!fits){travel.stage=travel.platform?Travel::Platform:Travel::Ground;return;}
     BeginWalkStairTransfer(travel.platform);
+}
+void CharacterLocomotion::TickTerrainTravel(float dt,glm::vec3 input){
+    using Travel=State::StairTravel;auto& travel=m_State.stairTravel;
+    input.y=0;if(glm::length(input)>1)input=glm::normalize(input);
+    if(travel.stage==Travel::Steps){
+        auto& s=m_State.stairControl;
+        // Return to the authored ground gait only once both real contacts are
+        // clear of the solid geometry. There are no privileged exit markers.
+        const auto p=m_State.position;
+        const bool clear=p.x<StairCourse::Start-.85f || p.x>StairCourse::TopEnd+.85f || std::abs(p.z)>StairCourse::HalfWidth+.85f;
+        const auto distance=[](glm::vec3 p){return glm::length(glm::vec2(std::max({StairCourse::Start-p.x,p.x-StairCourse::TopEnd,0.f}),std::max(std::abs(p.z)-StairCourse::HalfWidth,0.f)));};
+        const bool leaving=glm::length(input)<.1f || distance(p+glm::normalize(input)*.5f)>=distance(p);
+        const auto forward=glm::vec3(std::cos(s.heading),0,-std::sin(s.heading));
+        const bool gathered=std::abs(glm::dot(s.contacts[0]-s.contacts[1],forward))<.10f;
+        if(!s.active && s.levels[0]==0 && s.levels[1]==0 && clear && leaving && (glm::length(input)>.1f || gathered)){BeginStairWalkTransfer(false);return;}
+        TickTerrainSteps(dt,input);EvaluateStairs(dt);
+        if(!travel.fromLocals.empty()){
+            travel.elapsed=std::min(.18f,travel.elapsed+dt);ApplyStairTransfer();
+            if(travel.elapsed>=.18f)travel.fromLocals.clear();
+        }
+        return;
+    }
+    bool ahead=false;
+    if(glm::length(input)>.1f){
+        const auto direction=glm::normalize(input),lateral=glm::vec3(-direction.z,0,direction.x);
+        for(float distance:{.2f,.45f,.7f,1.f})for(float offset:{-.3f,0.f,.3f}){
+            const auto p=m_State.position+direction*distance+lateral*offset;
+            ahead|=StairCourse::Height(p.x,p.z)>0;
+        }
+    }
+    travel.entryAvailable=ahead;travel.blocked=false;
+    if(ahead){
+        BeginWalkStairTransfer(false);
+        // The state is now Steps. Consume this integration substep as motion,
+        // rather than spending even one tick solely on changing controllers.
+        TickTerrainTravel(dt,input);return;
+    }
+    Tick(dt,input);EvaluateAuthored();
+}
+void CharacterLocomotion::TickTerrainSteps(float dt,glm::vec3 input){
+    using namespace StairCourse;auto& s=m_State.stairControl;auto& travel=m_State.stairTravel;
+    m_State.moveRequested=glm::length(input)>.1f;
+    if(!s.active){
+        auto idle=m_Legs.m_Rig.Sample(m_WalkClip,0,false);
+        for(auto& world:idle.world)world=Frame({},std::atan2(m_BaseForward.z,m_BaseForward.x))*world;
+        m_Legs.m_Rig.RefreshPalettes(idle);
+        std::array<glm::vec3,2> reference;
+        for(size_t side=0;side<2;++side)ShoeMinimum(idle,side,&reference[side]);
+        const bool closing=!m_State.moveRequested;
+        const bool continuing=m_State.moveRequested && s.steps==0 && !travel.fromLocals.empty() && glm::length(s.bodyVelocity)>.1f;
+        const float desired=closing?s.heading:std::atan2(-input.z,input.x),error=Angle(desired-s.heading);
+        const float yaw=Angle(s.heading+glm::clamp(error,-.4f,.4f));
+        const auto rotation=Heading(yaw);
+        const auto forward=glm::vec3(std::cos(yaw),0,-std::sin(yaw));
+        // Sharp changes first place the feet around the planted support. This
+        // prevents rotating both shoes in place or crossing the leg chains.
+        const float naturalStride=WalkCycleDistance()*.5f;
+        const bool flat=(s.levels[0]==0 && s.levels[1]==0) || (s.levels[0]==Count && s.levels[1]==Count);
+        const float advance=closing || std::abs(error)>.15f?0.f:(flat?naturalStride:StairCourse::Run)*glm::length(input);
+        const int side=s.next;
+        glm::vec2 low(1e9f),high(-1e9f);
+        for(size_t v=0;v<ShoeVertices(side).size();++v){
+            const auto p=glm::vec3(rotation*glm::vec4(ShoeVertexPoint(idle,side,v)-reference[side],0));
+            low=glm::min(low,glm::vec2(p.x,p.z));high=glm::max(high,glm::vec2(p.x,p.z));
+        }
+        auto desiredContact=s.contacts[1-side]+forward*advance+
+            glm::vec3(rotation*glm::vec4(reference[side]-reference[1-side],0));
+        const auto referenceCenter=(reference[0]+reference[1])*.5f;
+        if(continuing)desiredContact=(m_State.position+s.bodyVelocity*.3f+glm::vec3(rotation*glm::vec4(referenceCenter,0)))*2.f-s.contacts[1-side];
+        // A trailing foot can start a full source stride behind its support.
+        // Bound the landing against support/reach below, not an arbitrary
+        // shorter travel radius that can strand that foot at stair entry.
+        const auto landing=TerrainFootsteps::Find(desiredContact,low,high,s.contacts[side],s.contacts[1-side],WalkGround(),2.1f,closing?s.levels[1-side]:-1);
+        bool fits=landing.valid;
+        if(closing)fits=landing.valid && (glm::length(s.contacts[side]-desiredContact)-glm::length(landing.point-desiredContact)>.01f || std::abs(Angle(yaw-s.footYaw[side]))>.03f);
+        const auto lateral=glm::vec3(std::sin(yaw),0,std::cos(yaw));
+        if(fits){
+            const auto separation=landing.point-s.contacts[1-side];
+            const float sourceSide=glm::dot(reference[side]-reference[1-side],glm::vec3(0,0,1));
+            fits&=glm::length(glm::vec2(separation.x,separation.z))<(continuing?1.6f:flat?1.2f:.95f) && glm::dot(separation,lateral)*sourceSide>0;
+            // A nearby high wall must not attract a long sideways detour.
+            fits&=glm::length(glm::vec2(landing.point.x-desiredContact.x,landing.point.z-desiredContact.z))<.42f;
+        }
+        if(fits && (glm::length(landing.point-s.contacts[side])>.025f || std::abs(Angle(yaw-s.footYaw[side]))>.03f)){
+            s.active=true;s.side=side;s.target=landing.level;s.kind=closing?3:advance>0?0:2;
+            s.gaitScale=advance>0?glm::clamp(advance/naturalStride,0.f,1.f):.2f;
+            s.start=s.contacts[side];s.goal=landing.point;s.elapsed=0;
+            s.headingStart=s.heading;s.headingGoal=yaw;s.footStartYaw=s.footYaw[side];s.footGoalYaw=yaw;
+            s.stepDuration=closing?.38f:advance>0?.48f:.32f;s.descentDrops=0;
+            s.bodyStart=m_State.position;
+            s.bodyStartVelocity=s.bodyVelocity;
+            s.bodyGoalVelocity=advance>0?forward*std::min(m_State.referenceSpeed,advance/s.stepDuration):glm::vec3(0);
+            s.bodyGoal=(s.goal+s.contacts[1-side])*.5f-glm::vec3(rotation*glm::vec4(referenceCenter,0));
+            s.bodyGoal.y=(s.goal.y+s.contacts[1-side].y)*.5f-travel.sourceGround;
+            if(advance>0){
+                auto delta=s.bodyGoal-s.bodyStart;delta.y=0;const float distance=glm::length(delta);
+                s.stepDuration=glm::clamp(distance/m_State.referenceSpeed,.3f,StepSeconds);
+                s.bodyGoalVelocity=distance>.001f?delta/distance*std::min(m_State.referenceSpeed,distance/s.stepDuration):glm::vec3(0);
+            }
+            // One authored full-body phase drives pelvis, legs, arms and dress.
+            // Fit the landing to the source's actual left/right lead extrema,
+            // not an unrelated stair clock or a separately shifted arm clip.
+            s.clipStart=WalkPhase();s.clipSpan=0;
+            if(advance>0){
+                const auto& samples=WalkTrajectory(240);size_t landing=0;float best=side==0?-1e9f:1e9f;
+                for(size_t i=0;i+1<samples.size();++i){const float lead=glm::dot(samples[i].feet[0]-samples[i].feet[1],m_BaseForward);
+                    if((side==0 && lead>best) || (side==1 && lead<best)){best=lead;landing=i;}}
+                const float end=float(landing)/(samples.size()-1);
+                s.clipSpan=std::fmod(end-s.clipStart+1.f,1.f);
+                if(continuing && s.clipSpan>.6f)s.clipSpan=0;
+                if(!continuing && s.clipSpan>.01f){
+                    s.stepDuration=glm::clamp(s.clipSpan*(LoopEnd()-m_State.loopStart),.3f,1.2f);
+                    auto delta=s.bodyGoal-s.bodyStart;delta.y=0;const float distance=glm::length(delta);
+                    s.bodyGoalVelocity=distance>.001f?delta/distance*std::min({m_State.referenceSpeed,distance/s.stepDuration,advance/s.stepDuration}):glm::vec3(0);
+                }
+            }
+            // Full footprint swept over the course sets the swing apex. The
+            // shoe rises before crossing a riser, and lowers after clearing it.
+            float height=std::max(s.start.y,s.goal.y);
+            for(int i=0;i<=16;++i){const auto p=glm::mix(s.start,s.goal,i/16.f);
+                for(float x:{low.x,high.x})for(float z:{low.y,high.y})height=std::max(height,WalkGround()+Height(p.x+x,p.z+z));}
+            travel.swingHeight=height+.08f;
+            for(auto& times:s.surfaceTimes)times=glm::vec2(-1);
+            auto timeAt=[&](float fraction){float a=0,b=1;for(int i=0;i<20;++i){const float middle=(a+b)*.5f;if(TerrainSwingProgress(middle)<fraction)a=middle;else b=middle;}return (a+b)*.5f;};
+            for(const auto patch:TerrainFootsteps::Patches())if(patch.level>0){
+                const auto interval=TerrainFootsteps::ContactInterval(s.start,s.goal,low,high,patch);
+                if(interval.x>=0)s.surfaceTimes[patch.level-1]={timeAt(interval.x),timeAt(interval.y)};
+            }
+            s.direction=s.goal.y>=s.start.y?1:-1;
+        }else{travel.blocked=m_State.moveRequested;s.next=1-side;}
+    }
+    const float blendTarget=s.active?(s.kind==0?s.gaitScale:.2f):0.f;
+    s.blend+=(blendTarget-s.blend)*(1-std::exp(-dt*10));
+    m_State.walkBlend=s.blend;
+    if(!s.active){
+        // A swing uses a reach margin and may lower the body. Once gathered,
+        // let the standing reach solve recover its height instead of freezing
+        // the last crouched frame (and its skirt deformation) indefinitely.
+        if(!m_State.moveRequested){const float height=WalkGround()+(s.levels[0]+s.levels[1])*.5f*Rise-travel.sourceGround;m_State.position.y=glm::mix(m_State.position.y,height,1-std::exp(-dt*8));}
+        m_State.speed=0;s.bodyVelocity={};return;
+    }
+    s.clock+=dt;s.elapsed=std::min(s.stepDuration,s.elapsed+dt);const float t=s.elapsed/s.stepDuration;
+    m_State.walkTime=std::fmod(s.clipStart+s.clipSpan*t,1.f)*(LoopEnd()-m_State.loopStart);
+    m_State.walkBlend=s.blend;
+    const float horizontal=TerrainSwingProgress(t);
+    auto foot=glm::mix(s.start,s.goal,horizontal);
+    float liftShape=16*t*t*(1-t)*(1-t);
+    if(s.kind==0 && s.clipSpan>.001f){
+        const auto& samples=WalkTrajectory(240);
+        auto sourceHeight=[&](float phase){const float at=(phase-std::floor(phase))*(samples.size()-1);const size_t i=size_t(at),j=std::min(i+1,samples.size()-1);return glm::mix(samples[i].shoeMinY[s.side],samples[j].shoeMinY[s.side],at-i);};
+        const float begin=sourceHeight(s.clipStart),end=sourceHeight(s.clipStart+s.clipSpan);float peak=0;
+        for(int i=1;i<24;++i){const float u=i/24.f;peak=std::max(peak,sourceHeight(s.clipStart+s.clipSpan*u)-glm::mix(begin,end,u));}
+        if(peak>.002f)liftShape=glm::clamp((sourceHeight(s.clipStart+s.clipSpan*t)-glm::mix(begin,end,t))/peak,0.f,1.f);
+    }
+    const float lift=std::max(std::abs(s.goal.y-s.start.y)*.5f+.08f,travel.swingHeight-(s.start.y+s.goal.y)*.5f);
+    foot.y=glm::mix(s.start.y,s.goal.y,StairCourse::Smooth(t))+lift*liftShape;
+    // Anticipate upward risers and delay descent until the complete footprint
+    // clears each tread. The authored arc remains the base, without a sudden
+    // vertical collision correction when the toe first meets a riser.
+    for(int level=1;level<=Count;++level){const auto times=s.surfaceTimes[level-1];if(times.x<0)continue;
+        const float height=WalkGround()+level*Rise;
+        float barrier=s.start.y>=height?height:glm::mix(s.start.y,height,StairCourse::Smooth(t/std::max(times.x,.01f)));
+        if(s.goal.y<height && t>times.y)barrier=glm::mix(height,s.goal.y,StairCourse::Smooth((t-times.y)/std::max(1-times.y,.01f)));
+        foot.y=std::max(foot.y,barrier);
+    }
+    s.contacts[s.side]=foot;
+    s.footYaw[s.side]=Angle(s.footStartYaw+Angle(s.footGoalYaw-s.footStartYaw)*StairCourse::Smooth(t));
+    s.heading=Angle(s.headingStart+Angle(s.headingGoal-s.headingStart)*StairCourse::Smooth(t));
+    const auto previous=m_State.position;
+    const float t2=t*t,t3=t2*t,t4=t3*t,t5=t4*t;
+    const float startVelocity=t-6*t3+8*t4-3*t5,endVelocity=-4*t3+7*t4-3*t5;
+    m_State.position=glm::mix(s.bodyStart,s.bodyGoal,StairCourse::Smooth(t))+
+        s.stepDuration*(s.bodyStartVelocity*startVelocity+s.bodyGoalVelocity*endVelocity);
+    s.bodyVelocity=(s.bodyGoal-s.bodyStart)*(30*t2*(1-t)*(1-t)/s.stepDuration)+
+        s.bodyStartVelocity*(1-18*t2+32*t3-15*t4)+s.bodyGoalVelocity*(-12*t2+28*t3-15*t4);
+    s.bodyVelocity.y=0;
+    m_State.yaw=s.heading;m_State.yawRate=0;
+    const float distance=glm::length(glm::vec2(m_State.position.x-previous.x,m_State.position.z-previous.z));
+    m_State.distance+=distance;m_State.speed=distance/dt;
+    if(s.elapsed>=s.stepDuration){s.contacts[s.side]=s.goal;s.levels[s.side]=s.target;s.next=1-s.side;s.active=false;++s.steps;}
+}
+float CharacterLocomotion::TerrainSwingProgress(float t) const{
+    const auto& s=m_State.stairControl;
+    if(s.kind!=0 || s.clipSpan<=.001f)return StairCourse::Smooth((t-.2f)/.5f);
+    const auto& samples=WalkTrajectory(240);
+    auto lead=[&](float phase){const float at=(phase-std::floor(phase))*(samples.size()-1);const size_t i=size_t(at),j=std::min(i+1,samples.size()-1);
+        const auto left=glm::mix(samples[i].feet[0],samples[j].feet[0],at-i),right=glm::mix(samples[i].feet[1],samples[j].feet[1],at-i);
+        return glm::dot(left-right,m_BaseForward);};
+    const float begin=lead(s.clipStart),end=lead(s.clipStart+s.clipSpan);
+    return std::abs(end-begin)>.05f?glm::clamp((lead(s.clipStart+s.clipSpan*t)-begin)/(end-begin),0.f,1.f):StairCourse::Smooth((t-.2f)/.5f);
 }
 void CharacterLocomotion::TickManualStairs(float dt,glm::vec3 input){
     using namespace StairCourse;auto& s=m_State.stairControl;
@@ -1197,10 +1428,11 @@ void CharacterLocomotion::SeekStairs(float seconds){
     if(!m_State.stairs || !std::isfinite(seconds) || seconds<0 || seconds>StairCourse::Duration)throw std::runtime_error("Invalid stair seek");
     m_State.manualStairs=false;m_State.stairControl={};m_State.stairTime=seconds;EvaluateStairs();
 }
-void CharacterLocomotion::EvaluateStairs(){
+void CharacterLocomotion::EvaluateStairs(float dt){
     using namespace StairCourse;
     const auto previous=m_Legs.m_Last.world;
-    auto idle=m_State.manualStairs?GroundedIdlePose():m_Legs.m_Rig.Sample(m_IdleClip,0);
+    const bool authoredTerrain=m_State.stairTravel.terrain;
+    auto idle=authoredTerrain?m_Legs.m_Rig.Sample(m_WalkClip,0,false):m_State.manualStairs?GroundedIdlePose():m_Legs.m_Rig.Sample(m_IdleClip,0);
     const float heading=std::atan2(m_BaseForward.z,m_BaseForward.x);
     auto& control=m_State.stairControl;
     const float facing=m_State.manualStairs?control.heading:0;
@@ -1277,6 +1509,24 @@ void CharacterLocomotion::EvaluateStairs(){
     if(m_State.manualStairs)body=m_State.position;
     auto neutralIdle=idle;
     if(m_State.manualStairs){const auto rotate=Frame({},facing);for(auto& w:neutralIdle.world)w=rotate*w;}
+    if(authoredTerrain){
+        // Keep the entire authored skeleton on one timeline. In particular,
+        // do not replace its pelvis/legs while retaining unrelated dress keys.
+        neutralIdle=m_Legs.m_Rig.Blend(m_WalkClip,0,m_WalkClip,m_State.loopStart+m_State.walkTime,control.blend,false);
+        for(auto& world:neutralIdle.world)world=Frame({},heading+facing)*world;
+        m_Legs.m_Rig.RefreshPalettes(neutralIdle);
+        for(size_t side=0;side<2;++side){const int foot=m_Legs.Leg(side).m_Foot;
+            const auto localAnchor=glm::vec3(glm::inverse(idle.world[foot])*glm::vec4(initial[side],1));
+            footBases[side]=Heading(control.footYaw[side]-facing)*neutralIdle.world[foot];footBases[side][3]={0,0,0,1};
+            ankleGoals[side]=feet[side]-glm::mat3(footBases[side])*localAnchor;
+            const auto transform=glm::mat3(footBases[side])*glm::inverse(glm::mat3(neutralIdle.world[foot]));
+            float lift=0;
+            for(size_t v=0;v<ShoeVertices(side).size();++v){const auto p=ankleGoals[side]+transform*(ShoeVertexPoint(neutralIdle,side,v)-glm::vec3(neutralIdle.world[foot][3]));lift=std::max(lift,WalkGround()+Height(p.x,p.z)-p.y);}
+            ankleGoals[side].y+=lift;
+            const auto toe=glm::vec3(glm::inverse(idle.world[foot])*glm::vec4(ShoeVertexPoint(idle,side,toeVertices[side]),1));
+            m_Stairs.forefootTarget[side]=ankleGoals[side]+glm::mat3(footBases[side])*toe;
+        }
+    }
     // Solve the admissible pelvis height from both ankle targets. This removes
     // the arbitrary whole-ascent squat while retaining a small reach margin.
     float ceiling=body.y;
@@ -1285,18 +1535,19 @@ void CharacterLocomotion::EvaluateStairs(){
         const auto hip=glm::vec3(neutralIdle.world[leg.m_Hip][3]);
         const auto ankle=ankleGoals[side];
         const auto delta=ankle-hip-glm::vec3(body.x,0,body.z);
-        const float radius=leg.m_Length*(.9995f-.0145f*blend);
+        const float radius=leg.m_Length*(authoredTerrain?.9999f:.9995f-.0145f*blend);
         ceiling=std::min(ceiling,ankle.y+std::sqrt(std::max(0.f,radius*radius-delta.x*delta.x-delta.z*delta.z))-hip.y);
     }
     body.y=std::min(body.y,ceiling);
     m_State.position=body;
     const float animationPhase=m_State.manualStairs?std::fmod(control.clock*.5f/StepSeconds,1.f):std::fmod(elapsed*.5f/StepSeconds,1.f);
-    auto pose=m_Legs.m_Rig.Blend(m_IdleClip,0,m_WalkClip,m_State.loopStart+animationPhase*(m_State.loopEnd-m_State.loopStart),blend,false);
+    auto pose=authoredTerrain?neutralIdle:m_Legs.m_Rig.Blend(m_IdleClip,0,m_WalkClip,m_State.loopStart+animationPhase*(m_State.loopEnd-m_State.loopStart),blend,false);
     const auto frame=Frame(m_State.position,heading+facing);
-    for(auto& world:pose.world)world=frame*world;
+    for(auto& world:pose.world)world=(authoredTerrain?glm::translate(glm::mat4(1),m_State.position):frame)*world;
     // Compose local transforms through the hierarchy. Neutral pelvis/legs stay
     // attached to their parents; authored upper-body locals follow that pelvis.
     const auto authoredWorld=pose.world;
+    if(!authoredTerrain){
     float armPhase=animationPhase;
     if(m_State.manualStairs){
         const float t=control.active?control.elapsed/control.stepDuration:1;
@@ -1331,19 +1582,45 @@ void CharacterLocomotion::EvaluateStairs(){
         ready[n]=true;
     };
     for(size_t n=0;n<pose.world.size();++n)compose(n);
+    }
     m_Legs.m_Rig.RefreshPalettes(pose);
+    std::array<glm::vec3,2> authoredBend{};
+    if(authoredTerrain)for(size_t side=0;side<2;++side){const auto& leg=m_Legs.Leg(side);auto& lock=m_State.locks[side];
+        const auto hip=glm::vec3(pose.world[leg.m_Hip][3]),axis=glm::normalize(ankleGoals[side]-hip);
+        const auto forward=glm::vec3(std::cos(facing),0,-std::sin(facing));
+        const auto original=glm::vec3(authoredWorld[leg.m_Knee][3]-authoredWorld[leg.m_Hip][3]);
+        const auto projected=original-axis*glm::dot(original,axis);auto anterior=forward-axis*glm::dot(forward,axis);
+        if(glm::length(anterior)<.00001f)anterior=glm::vec3(0,1,0)-axis*axis.y;
+        anterior=glm::normalize(anterior);auto desired=anterior;
+        if(glm::length(projected)>.0001f && glm::dot(projected,anterior)>0){
+            const float confidence=StairCourse::Smooth(glm::clamp(glm::length(projected)/(leg.m_Length*.05f),0.f,1.f));
+            desired=glm::normalize(glm::mix(anterior,glm::normalize(projected),confidence));
+        }
+        if(!lock.bendValid || glm::dot(lock.bendDirection,anterior)<=0){lock.bendDirection=desired;lock.bendValid=true;}
+        else if(dt>0)lock.bendDirection=glm::normalize(glm::mix(lock.bendDirection,desired,1-std::exp(-dt*12)));
+        authoredBend[side]=lock.bendDirection;
+    }
+    auto kneePole=[&](size_t side){const auto& leg=m_Legs.Leg(side);const auto hip=glm::vec3(pose.world[leg.m_Hip][3]);
+        const auto forward=glm::vec3(std::cos(facing),0,-std::sin(facing));
+        if(!authoredTerrain)return hip+forward*leg.m_Length;
+        const auto axis=glm::normalize(ankleGoals[side]-hip);
+        const auto original=authoredBend[side];
+        const auto bend=original-axis*glm::dot(original,axis),anterior=forward-axis*glm::dot(forward,axis);
+        const auto direction=glm::length(bend)>.0001f && glm::dot(bend,anterior)>0?glm::normalize(bend):glm::normalize(anterior);
+        return hip+direction*leg.m_Length;
+    };
     for(size_t side=0;side<2;++side){
         auto& leg=side==0?m_Legs:*m_Legs.m_Other;
         const auto& basis=footBases[side];
         const auto target=ankleGoals[side];
         m_Stairs.contacts[side]=feet[side];
-        if(m_State.stairsIK){const auto pole=glm::vec3(pose.world[leg.m_Hip][3])+glm::vec3(std::cos(facing)*leg.m_Length,0,-std::sin(facing)*leg.m_Length);leg.SolveAuthored(pose,target,basis,&pole);m_Stairs.clamped|=leg.m_Clamped;}
+        if(m_State.stairsIK){const auto pole=kneePole(side);leg.SolveAuthored(pose,target,basis,&pole);m_Stairs.clamped|=leg.m_Clamped;}
     }
     m_Legs.m_Rig.RefreshPalettes(pose);
-    for(size_t side=0;side<2;++side){
+    auto fitContact=[&](size_t side){
         if(m_State.stairsIK && m_State.manualStairs){
             auto& leg=side==0?m_Legs:*m_Legs.m_Other;
-            const auto pole=glm::vec3(pose.world[leg.m_Hip][3])+glm::vec3(std::cos(facing)*leg.m_Length,0,-std::sin(facing)*leg.m_Length);
+            const auto pole=kneePole(side);
             // Mixed ankle/calf weights deform the shoe after IK. Re-evaluate
             // the complete rendered shoe instead of assuming a rigid envelope.
             const float t=control.active?control.elapsed/control.stepDuration:1;
@@ -1352,11 +1629,33 @@ void CharacterLocomotion::EvaluateStairs(){
             int level=landing?control.target:control.levels[side];
             const bool descendingSwing=control.active && int(side)==control.side && control.descentDrops>0;
             if(descendingSwing && !landing)level=std::clamp(int(std::floor((control.contacts[side].y-WalkGround()+.00001f)/Rise)),control.target,control.levels[side]);
+            if(m_State.stairTravel.terrain && planted){
+                // Calf weights can push a cuff across the next riser after IK.
+                // Fit the deformed shoe on its selected patch, then lower its
+                // sole to that patch. Raising it onto the next tread hides the
+                // collision but leaves the supporting foot visibly hovering.
+                for(int iteration=0;iteration<16;++iteration){
+                    glm::vec3 low(1e9f),high(-1e9f);
+                    for(size_t v=0;v<ShoeVertices(side).size();++v){const auto p=ShoeVertexPoint(pose,side,v);low=glm::min(low,p);high=glm::max(high,p);}
+                    glm::vec2 shift(0);float best=1e9f;
+                    for(const auto patch:TerrainFootsteps::Patches())if(patch.level==level){
+                        const auto lo=patch.low-glm::vec2(low.x,low.z)+glm::vec2(.003f);
+                        const auto hi=patch.high-glm::vec2(high.x,high.z)-glm::vec2(.003f);
+                        if(lo.x>hi.x || lo.y>hi.y)continue;
+                        const auto delta=glm::clamp(glm::vec2(0),lo,hi);
+                        if(glm::length(delta)<best){best=glm::length(delta);shift=delta;}
+                    }
+                    const glm::vec3 delta(shift.x,WalkGround()+level*Rise-low.y,shift.y);
+                    if(glm::length(delta)<.000002f || best>1.f)break;
+                    ankleGoals[side]+=glm::clamp(delta,glm::vec3(-.05f),glm::vec3(.05f));
+                    leg.SolveAuthored(pose,ankleGoals[side],footBases[side],&pole);m_Legs.m_Rig.RefreshPalettes(pose);
+                }
+            }
             for(int iteration=0;iteration<12;++iteration){float penetration=0,retreat=0;
                 std::vector<glm::vec3> surface;surface.reserve(ShoeVertices(side).size());
                 auto overlap=[&](glm::vec3 p,float height,float e){
                     penetration=std::max(penetration,e);
-                    if((planted || descendingSwing) && e>.00001f && height>level*Rise+.001f){const int higher=int(std::round(height/Rise));const float edge=Start+(higher-1)*Run;retreat=std::min(retreat,edge-p.x-.003f);}
+                    if(!m_State.stairTravel.terrain && (planted || descendingSwing) && e>.00001f && height>level*Rise+.001f){const int higher=int(std::round(height/Rise));const float edge=Start+(higher-1)*Run;retreat=std::min(retreat,edge-p.x-.003f);}
                 };
                 for(size_t v=0;v<ShoeVertices(side).size();++v){const auto p=ShoeVertexPoint(pose,side,v);surface.push_back(p);const float height=Height(p.x,p.z);overlap(p,height,WalkGround()+height-p.y);}
                 for(const auto triangle:m_StairShoeTriangles[side]){const auto hit=StairTriangleOverlap(surface[triangle[0]],surface[triangle[1]],surface[triangle[2]],WalkGround());overlap(hit.point,hit.height,hit.depth);}
@@ -1369,6 +1668,38 @@ void CharacterLocomotion::EvaluateStairs(){
                 m_Stairs.clamped|=leg.m_Clamped;
             }
         }
+    };
+    for(int pass=0;pass<8;++pass){
+        for(size_t side=0;side<2;++side)fitContact(side);
+        if(!m_State.stairTravel.terrain || !m_State.stairsIK)break;
+        glm::vec3 balance(0);
+        const float standingWeight=!m_State.moveRequested?(!control.active?1.f:control.kind==3?StairCourse::Smooth(control.elapsed/control.stepDuration):0.f):0.f;
+        if(standingWeight>0 && (pass==0 || standingWeight>.9999f)){
+            const auto ankles=(glm::vec3(pose.world[m_Legs.m_Foot][3])+glm::vec3(pose.world[m_Legs.m_Other->m_Foot][3]))*.5f;
+            const auto sourceOffset=glm::vec3(authoredWorld[m_Legs.m_Pelvis][3])-(glm::vec3(authoredWorld[m_Legs.m_Foot][3])+glm::vec3(authoredWorld[m_Legs.m_Other->m_Foot][3]))*.5f;
+            balance=(ankles+sourceOffset-glm::vec3(pose.world[m_Legs.m_Pelvis][3]))*standingWeight;balance.y=0;
+        }
+        // Surface fitting can move an ankle after the initial reach solve.
+        // Reconcile both legs with one shared pelvis height, then recheck the
+        // deformed shoes. Never stretch a leg to satisfy a contact correction.
+        float drop=0;
+        for(size_t side=0;side<2;++side){const auto& leg=m_Legs.Leg(side);
+            const auto hip=glm::vec3(pose.world[leg.m_Hip][3])+balance,delta=ankleGoals[side]-hip;
+            const float radius=leg.m_Length*(authoredTerrain?.9999f:.9995f-.0145f*blend);
+            drop=std::min(drop,ankleGoals[side].y+std::sqrt(std::max(0.f,radius*radius-delta.x*delta.x-delta.z*delta.z))-hip.y);
+        }
+        if(drop>=-.00001f && glm::length(balance)<.00001f)break;
+        const glm::vec3 adjustment(balance.x,drop<-.00001f?drop-.00001f:0.f,balance.z);
+        m_State.position+=adjustment;
+        for(auto& world:pose.world)world[3]+=glm::vec4(adjustment,0);
+        for(size_t side=0;side<2;++side){auto& leg=side==0?m_Legs:*m_Legs.m_Other;
+            const auto pole=kneePole(side);
+            leg.SolveAuthored(pose,ankleGoals[side],footBases[side],&pole);
+        }
+        m_Legs.m_Rig.RefreshPalettes(pose);
+    }
+    if(m_State.stairTravel.terrain)m_Stairs.clamped=m_Legs.m_Clamped || m_Legs.m_Other->m_Clamped;
+    for(size_t side=0;side<2;++side){
         m_Stairs.clearance[side]=std::numeric_limits<float>::max();
         std::vector<glm::vec3> surface;
         for(size_t v=0;v<ShoeVertices(side).size();++v){const auto point=ShoeVertexPoint(pose,side,v);surface.push_back(point);m_Stairs.clearance[side]=std::min(m_Stairs.clearance[side],point.y-WalkGround()-Height(point.x,point.z));}

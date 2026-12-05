@@ -13,9 +13,6 @@ inline MeshData CreateStairCourseMesh(const glm::mat4& placement,float ground){
         mesh.subMeshes.push_back({index,6,material});
     };
     quad({-9,0,-9},{-9,0,9},{9,0,9},{9,0,-9},{0,1,0},0);
-    // Painted bottom entry corridor: no raised geometry or invisible route snap.
-    for(float z:{-.55f,.55f})quad({-1.2f,.001f,z-.01f},{-1.2f,.001f,z+.01f},{-.3f,.001f,z+.01f},{-.3f,.001f,z-.01f},{0,1,0},3);
-    quad({-1.21f,.001f,-.55f},{-1.21f,.001f,.55f},{-1.19f,.001f,.55f},{-1.19f,.001f,-.55f},{0,1,0},3);
     for(int i=0;i<StairCourse::Count;++i){
         const float x=StairCourse::Start+i*StairCourse::Run,end=i==StairCourse::Count-1?StairCourse::TopEnd:x+StairCourse::Run,y=(i+1)*StairCourse::Rise,z=StairCourse::HalfWidth;
         quad({x,y,-z},{x,y,z},{end,y,z},{end,y,-z},{0,1,0},1+i%2);
@@ -24,6 +21,5 @@ inline MeshData CreateStairCourseMesh(const glm::mat4& placement,float ground){
         quad({end,0,-z},{x,0,-z},{x,y,-z},{end,y,-z},{0,0,-1},1);
         quad({end,0,z},{end,0,-z},{end,y,-z},{end,y,z},{1,0,0},1);
     }
-    for(float z:{-.55f,.55f})quad({StairCourse::TopStart+.35f,StairCourse::PlatformHeight+.001f,z-.01f},{StairCourse::TopStart+.35f,StairCourse::PlatformHeight+.001f,z+.01f},{StairCourse::TopStart+1.2f,StairCourse::PlatformHeight+.001f,z+.01f},{StairCourse::TopStart+1.2f,StairCourse::PlatformHeight+.001f,z-.01f},{0,1,0},3);
     return mesh;
 }

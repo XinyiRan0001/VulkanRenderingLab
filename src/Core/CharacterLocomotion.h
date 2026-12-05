@@ -76,10 +76,13 @@ public:
         struct StairTravel {
             enum Stage {Ground,Approach,Entry,Steps,Exit,Platform,DescentApproach};
             bool enabled=false;
+            bool terrain=false;
             bool blocked=false,entryAvailable=false;
             bool platform=false;
             Stage stage=Ground;
             float elapsed=0,groundHeading=0;
+            float swingHeight=0;
+            float sourceGround=0;
             glm::vec3 fromBody{};
             std::vector<glm::mat4> fromLocals;
             std::array<glm::mat4,2> fromFeet{{glm::mat4(1),glm::mat4(1)}};
@@ -92,7 +95,11 @@ public:
             std::array<int,2> levels{};
             std::array<glm::vec3,2> contacts{};
             glm::vec3 start{},goal{},bodyStart{},bodyGoal{};
+            glm::vec3 bodyVelocity{},bodyStartVelocity{},bodyGoalVelocity{};
             float elapsed=0,blend=0,clock=0;
+            float clipStart=0,clipSpan=0;
+            float gaitScale=1;
+            std::array<glm::vec2,4> surfaceTimes{};
             unsigned steps=0;
             // A turn is committed in two-foot 45-degree sectors on the landing.
             int sector=0,sectorGoal=0,sectorNext=0,turnLatch=0,turnLeg=0,kind=0;
@@ -159,6 +166,7 @@ public:
     void StartStairs(bool ik=true);
     void StartManualStairs(bool ik=true);
     void StartContinuousStairs(bool ik=true);
+    void StartTerrainWalking(bool ik=true);
     static const char* StairTravelName(State::StairTravel::Stage stage){switch(stage){case State::StairTravel::Approach:return "Finish approach step";case State::StairTravel::Entry:return "Transfer to stairs";case State::StairTravel::Steps:return "Stair placements";case State::StairTravel::Exit:return "Transfer to walking";case State::StairTravel::Platform:return "Platform walking";case State::StairTravel::DescentApproach:return "Finish descent approach";default:return "Ground walking";}}
     void SeekStairs(float seconds);
     void SetStairToeOff(bool enabled);
@@ -233,9 +241,12 @@ private:
     std::array<glm::vec3,2> CaptureKneeBends() const;
     void ApplyStart(RigPose&);
     void SolveTransitionFeet(RigPose&,std::array<glm::mat4,2> targets,float reachScale=.995f,const std::array<glm::vec3,2>* initialBend=nullptr,float poleWeight=1);
-    void EvaluateStairs();
+    void EvaluateStairs(float dt=0);
     void TickManualStairs(float dt,glm::vec3 input);
     void TickStairTravel(float dt,glm::vec3 input);
+    void TickTerrainTravel(float dt,glm::vec3 input);
+    void TickTerrainSteps(float dt,glm::vec3 input);
+    float TerrainSwingProgress(float phase) const;
     void CaptureStairTransfer();
     void ApplyStairTransfer();
     void BeginStairWalkTransfer(bool platform);

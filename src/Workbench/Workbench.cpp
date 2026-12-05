@@ -321,21 +321,21 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         if(const auto* c=context.CharacterController()){
             ImGui::SeparatorText("Stair control");
             if(ImGui::Button("Walk + stairs"))context.StartContinuousStairCourse(state.stairIK);
-            if(ImGui::Button("Manual up / down"))context.StartManualStairCourse(state.stairIK);
+            if(ImGui::Button("Legacy stair IK / diagnostic"))context.StartManualStairCourse(state.stairIK);
             const bool continuous=c->Current().stairTravel.enabled;
             const bool manual=c->Current().manualStairs || continuous;
-            if(continuous){ImGui::Text("%s",CharacterLocomotion::StairTravelName(c->Current().stairTravel.stage));ImGui::TextWrapped("Arrow keys move relative to the camera. Walk freely on the ground and top platform. Approach either stair entrance straight on to climb or descend. Edges block walking; on the treads movement follows the staircase.");if(c->Current().stairTravel.blocked)ImGui::TextWrapped(c->Current().stairTravel.platform?"Platform edge blocked. Turn back or face the stair opening to descend.":"Stair side blocked. Go around or approach the bottom corridor.");}
+            if(continuous){ImGui::Text("%s",c->Current().stairTravel.terrain?"Walking base / terrain IK":CharacterLocomotion::StairTravelName(c->Current().stairTravel.stage));ImGui::TextWrapped("Arrow keys move relative to the camera. Approach any reachable tread from any direction. Stop or turn on the stairs; each foot searches for a supported landing. High walls and unsafe drops block movement.");if(c->Current().stairTravel.blocked)ImGui::TextWrapped("No safe landing in this direction. Change direction or move along the edge.");}
             if(manual){const auto& s=c->Current().stairControl;
                 if(!continuous)ImGui::TextWrapped("Up: walk forward. Down: walk backward. At the top, hold Left/Right to turn in planted-foot steps; Up then descends facing downstairs.");
-                if(c->Current().manualStairs)ImGui::Text("Tread L %d / R %d | %s",s.levels[0],s.levels[1],s.active?(s.kind==2?"Turning":s.kind==1?"Landing placement":s.kind==3?"Floor transition":s.direction>0?"Stepping up":"Stepping down"):"Standing");
+                if(c->Current().manualStairs){const char* action=!s.active?"Standing":s.kind==2?"Turning":c->Current().stairTravel.terrain?(s.kind==3?"Gathering feet":s.goal.y>s.start.y+.01f?"Stepping up":s.goal.y<s.start.y-.01f?"Stepping down":"Walking"):s.kind==1?"Landing placement":s.kind==3?"Floor transition":s.direction>0?"Stepping up":"Stepping down";ImGui::Text("Tread L %d / R %d | %s",s.levels[0],s.levels[1],action);}
                 else ImGui::Text("Ground speed %.2f",c->Current().speed);
                 ImGui::Text("Facing %.0f deg",glm::degrees(continuous && !c->Current().manualStairs?c->Current().yaw:s.heading));
                 const auto& contacts=c->Stairs();
                 ImGui::Text("Tread gap L %.3f / R %.3f",contacts.supportGap[0],contacts.supportGap[1]);
                 ImGui::TextWrapped("Gap is distance to the selected tread; the swinging shoe is expected to be airborne before landing.");
-                ImGui::TextWrapped("Release completes the current step / turn sector. Stair travel resumes at 0 or 180 degrees. Space pauses. Stair turning is limited to the top landing.");
+                ImGui::TextWrapped(continuous?"Release lands the current foot, then gathers onto a supported tread. Walking continues through the stair handoff. Space pauses.":"Release completes the current step / turn sector. Space pauses. Manual stair turning is limited to the top landing.");
             }
-            ImGui::TextWrapped("%d treads, rise %.2f / run %.2f model units. Forward knee poles and support transfer.",StairCourse::Count,StairCourse::Rise,StairCourse::Run);
+            ImGui::TextWrapped("%d treads, rise %.2f / run %.2f model units. Authored walking with terrain foot placement.",StairCourse::Count,StairCourse::Rise,StairCourse::Run);
             if(ImGui::Button("Replay / IK on")){state.stairIK=true;context.StartStairCourse(true);}
             if(ImGui::Button("Replay / IK off")){state.stairIK=false;context.StartStairCourse(false);}
             if(auto* playback=context.Playback()){if(ImGui::Button(playback->playing?"Pause stairs":"Resume stairs"))playback->playing=!playback->playing;}
