@@ -187,11 +187,32 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     ImGui::End();
 
     Panel("Inspector", {w-right,top}, {right,h-top});
+    const auto asBefore=context.GetRayAsReport();
     Label("RENDER SETTINGS"); ImGui::TextWrapped("%s",SceneName(state.scene)); ImGui::Separator();
     if (ImGui::CollapsingHeader("Lighting & shadows", (state.scene==2 || state.scene==3 || state.scene>=4)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##shadows", &state.shadow, "No shadows\0Hard shadows\0PCF shadows\0PCSS shadows\0"))
             context.SetWorkbenchShadow(state.shadow);
+    }
+    if(asBefore.available && ImGui::CollapsingHeader("Acceleration structures",(state.scene==0 || state.scene==4)?ImGuiTreeNodeFlags_DefaultOpen:0)){
+        ImGui::Text("Layout: %s BLAS",asBefore.split?"static / dynamic split":"combined");
+        int operation=asBefore.rebuild?1:0;
+        ImGui::BeginDisabled(!asBefore.dynamic || !asBefore.updates);
+        ImGui::SetNextItemWidth(-1);
+        if(ImGui::Combo("##blas-operation",&operation,"BLAS refit (update)\0BLAS rebuild\0"))context.SetRayBlasRebuild(operation==1);
+        ImGui::EndDisabled();
+        const auto report=context.GetRayAsReport();
+        if(!report.dynamic)ImGui::TextWrapped("Static geometry: built once; no per-frame BLAS work.");
+        else if(!report.updates)ImGui::TextWrapped("Fixed-pose reuse: per-frame AS work is disabled.");
+        else {
+            ImGui::TextUnformatted("TLAS: update in both modes");
+            if(report.timingValid){
+                ImGui::Text("BLAS %s: %.3f ms",report.rebuild?"rebuild":"refit",report.blasMs);
+                ImGui::Text("TLAS update: %.3f ms",report.tlasMs);
+                ImGui::Text("GPU frame: %.3f ms",report.totalMs);
+            }else ImGui::TextWrapped("Waiting for a completed frame with this BLAS strategy...");
+            ImGui::TextWrapped("Latest completed GPU intervals. Pause animation for a fixed-pose comparison; use the benchmark tool for repeatable measurements.");
+        }
     }
     if (state.scene!=2 && state.scene!=5 && ImGui::CollapsingHeader("Ray-query reflections",state.scene==4?0:ImGuiTreeNodeFlags_DefaultOpen)) {
         if (state.scene!=3 && ImGui::Checkbox("Reflections",&state.reflections)) context.SetRayReflections(state.reflections);
@@ -624,6 +645,11 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         }
     }
     Panel("Profiler", {left,h-bottom}, {std::max(1.f,w-left-right),bottom});
+    const auto as=context.GetRayAsReport();
+    if(as.available && as.dynamic){
+        if(m_AsRevision!=as.revision){m_AsRevision=as.revision;m_MeanTotal=0;m_HistoryOffset=0;std::fill(std::begin(m_History),std::end(m_History),0.f);}
+        if(!as.timingValid)valid=false;
+    }
     if (valid) {
         m_MeanTotal=m_MeanTotal==0?timing.totalGpuMs:m_MeanTotal*.92+timing.totalGpuMs*.08;
         m_History[m_HistoryOffset]=float(timing.totalGpuMs); m_HistoryOffset=(m_HistoryOffset+1)%180;
@@ -644,6 +670,12 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     if (ImGui::BeginTable("Phases",3,ImGuiTableFlags_SizingStretchSame)) {
         const char* labels[]={"Skinning","AS update","SSAO","AO blur","Shadow","Main"};
         double values[]={timing.skinningMs,timing.accelerationUpdateMs,timing.ssaoMs,timing.blurMs,timing.shadowPassMs,timing.mainPassMs};
+        if(as.available && as.dynamic && (state.scene==0 || state.scene==4)){
+            labels[1]="Triangle gather";values[1]=timing.gatherMs;
+            labels[2]=as.rebuild?"BLAS rebuild":"BLAS refit";values[2]=timing.blasUpdateMs;
+            labels[3]="TLAS update";values[3]=timing.tlasUpdateMs;
+            labels[4]="AS total";values[4]=timing.accelerationUpdateMs;
+        }
         if(state.scene==1 || state.scene==3) {
             labels[0]="Reflection trace"; values[0]=timing.reflectionTraceMs;
             labels[1]="Spatial filter"; values[1]=timing.reflectionFilterMs;

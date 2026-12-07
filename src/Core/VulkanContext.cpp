@@ -4206,8 +4206,10 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
     const bool rayHitGuidance=!m_RoughFilter || m_RoughFilter->HitGuidance();
     const bool rayFiltered=!m_Reflections || m_Reflections->Filtered();
     const bool rayStylized=m_Reflections && m_Reflections->Stylized();
+    const bool rayRebuild=m_Reflections && m_Reflections->RebuildBlas();
     const bool rayEnabled=m_Reflections && m_Reflections->Enabled();const int rayDebug=m_Reflections?m_Reflections->Debug():0;
-    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,rayHistoryBilinear,raySupport,rayFixedPhase,rayAdaptive,rayAdaptiveTemporal,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls,taaEnabled](VulkanContext& context) {
+    return [fields,mode,range,inspect,group,selection,mip,ao,planeAware,temporal,varying,historyView,adaptive,animation,rayEnabled,rayDebug,rayStylized,rayRebuild,rayFiltered,rayHitGuidance,raySamples,rayFurnace,rayTemporal,rayReprojection,rayDisplay,rayHitReprojection,rayHistoryBilinear,raySupport,rayFixedPhase,rayAdaptive,rayAdaptiveTemporal,legIkEnabled,controllerState,controlInput,controlOverride,controlDebug,postureControls,taaEnabled](VulkanContext& context) {
+        context.SetRayBlasRebuild(rayRebuild);
         std::apply([&](const auto&... member) { ((context.*(member.first)=member.second),...); },fields);
         context.m_CommandManager->SetSkyboxEnabled(context.m_EnableSkybox);
         if(context.m_Taa)context.SetTaaEnabled(taaEnabled);
@@ -4549,10 +4551,22 @@ void VulkanContext::ConfigureFixedRayPose(bool reuseUpdates)
 
 void VulkanContext::SetRayBlasRebuild(bool enabled)
 {
-    if (!m_Reflections) return;
+    if (!m_Reflections || m_Reflections->RebuildBlas()==enabled) return;
     m_Renderer->WaitForFrame();
     m_Reflections->SetRebuildBlas(enabled);
     m_CommandManager->Refresh();
+}
+
+VulkanContext::RayAsReport VulkanContext::GetRayAsReport() const
+{
+    RayAsReport r;
+    if(!m_Reflections)return r;
+    r.available=true;r.dynamic=m_Reflections->Dynamic();r.updates=m_Reflections->UpdatesEnabled();
+    r.rebuild=m_Reflections->RebuildBlas();r.split=m_Reflections->SplitBlas();r.revision=m_Reflections->OperationRevision();
+    const auto& t=m_Renderer->LastTiming();const auto& op=t.rayOperation;
+    r.timingValid=m_Renderer->HasTiming() && r.updates && op.updates && op.revision==r.revision && op.rebuild==r.rebuild && op.split==r.split;
+    if(r.timingValid){r.blasMs=t.blasUpdateMs;r.tlasMs=t.tlasUpdateMs;r.totalMs=t.totalGpuMs;}
+    return r;
 }
 
 void VulkanContext::StartRayTiming(const std::string& path, int warmup, int samples)

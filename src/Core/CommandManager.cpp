@@ -736,7 +736,8 @@ bool CommandManager::GetGpuTimingResult(
     constexpr double nanosecondsToMilliseconds =
         1.0 / 1000000.0;
 
-    if (m_Reflections && m_Reflections->UpdatesEnabled()) {
+    if(m_Reflections)result.rayOperation=m_Reflections->LastSubmittedOperation();
+    if (result.rayOperation.updates) {
         const double millisecondsPerTick = nanosecondsPerTick * nanosecondsToMilliseconds;
         result.gatherMs = double(timestamps[29] - timestamps[28]) * millisecondsPerTick;
         result.blasUpdateMs = double(timestamps[30] - timestamps[29]) * millisecondsPerTick;
@@ -746,7 +747,7 @@ bool CommandManager::GetGpuTimingResult(
     result.reflectionTraceMs=m_RoughFilter?double(timestamps[23]-timestamps[22])*nanosecondsPerTick*nanosecondsToMilliseconds:0;
     result.reflectionFilterMs=m_RoughFilter?double(timestamps[25]-timestamps[24])*nanosecondsPerTick*nanosecondsToMilliseconds:0;
     result.skinningMs = m_Skinning ? double(timestamps[19]-timestamps[18])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
-    result.accelerationUpdateMs = m_Reflections && m_Reflections->UpdatesEnabled() ? double(timestamps[21]-timestamps[20])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
+    result.accelerationUpdateMs = result.rayOperation.updates ? double(timestamps[21]-timestamps[20])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.temporalMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[17]-timestamps[16])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.resolveMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[15]-timestamps[14])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
     result.blurMs = m_RawAoEnabled && !m_BenchmarkMode ? double(timestamps[13]-timestamps[12])*nanosecondsPerTick*nanosecondsToMilliseconds : 0.0;
@@ -769,7 +770,7 @@ bool CommandManager::GetGpuTimingResult(
     const bool aoActive = m_Prepass && m_RawAoEnabled && !m_BenchmarkMode;
     const bool roughActive = m_RoughFilter != nullptr;
     const std::array<bool, TimingRegions.size()> active{{
-        m_Skinning != nullptr, m_Reflections && m_Reflections->UpdatesEnabled(),
+        m_Skinning != nullptr, result.rayOperation.updates,
         m_Prepass && (m_PrepassEnabled || m_RoughFilter || m_Taa) && !m_BenchmarkMode,
         roughActive, roughActive, roughActive,
         aoActive, aoActive, aoActive, aoActive,

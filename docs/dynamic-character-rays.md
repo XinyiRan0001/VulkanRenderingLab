@@ -20,6 +20,32 @@ are shared. The operation is reapplied when the renderer is reconstructed.
 
 ## Reproduce
 
+### Interactive Workbench
+
+Open **Animated mirrors** or **Character locomotion**, then expand
+**Acceleration structures** in the right inspector. Select **BLAS refit (update)**
+or **BLAS rebuild**. The panel reports the current combined/split layout and the
+latest matching BLAS, TLAS and total GPU intervals. TLAS remains an update in both
+modes. Static scenes and fixed-pose AS reuse disable this control.
+
+Switching waits for the preceding submission and re-records the render commands.
+Each policy change has a revision, captured with the submitted frame. Old or
+intermediate-policy timings show a waiting message instead of being attributed
+to the new selection, including quick refit/rebuild/refit changes. The profiler's
+EMA and history reset on a policy change. Window/AS resource reconstruction
+preserves the choice; resetting or changing showcase restores its default.
+Pause animation for a steady pose comparison. Interactive timings include the
+current camera and scene settings and are not a replacement for paired captures.
+
+`--workbench-as-test` exercises switches, rapid reversal, resource reconstruction,
+reset and showcase changes, checking completed timing provenance. For captures:
+
+```powershell
+./build/Release/VulkanRenderingLab.exe --workbench-as-test --width 1600 --height 1000 --capture build/workbench-as/panel
+```
+
+### Controlled benchmark
+
 Build Release, then run:
 
 ```powershell

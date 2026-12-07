@@ -6,6 +6,8 @@ The showcase combines a PBR character with Toon and cool/warm mirrors. Both mirr
 
 The [dynamic-character AS experiment](docs/dynamic-character-rays.md) compares BLAS refit and rebuild using the current `final.glb` walking animation, with matching per-frame geometry inputs, raster/ray validation and separate GPU timing runs for combined and split BLAS layouts.
 
+In **Animated mirrors** or **Character locomotion**, the right-hand **Acceleration structures** panel switches BLAS refit/rebuild and shows matching completed BLAS, TLAS and GPU frame timings. Strategy changes clear the profiler history; renderer reconstruction preserves the selection, while showcase reset restores defaults.
+
 ![PBR character with Toon floor reflections and cool/warm wall reflections](docs/images/stylized-mirrors.png)
 
 ## Open the renderer workbench

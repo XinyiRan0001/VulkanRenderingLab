@@ -55,6 +55,7 @@ public:
     };
     struct GpuTimingResult
     {
+        RayQueryReflections::SubmittedOperation rayOperation;
         double reflectionTraceMs = 0, reflectionFilterMs = 0, reflectionTemporalMs = 0;
         double skinningMs = 0;
         double accelerationUpdateMs = 0;

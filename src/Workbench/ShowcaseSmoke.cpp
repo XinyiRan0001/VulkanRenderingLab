@@ -4,6 +4,30 @@
 #include <cmath>
 #include <iostream>
 
+void ExerciseRayAsSmokeFrame(VulkanContext& context,WorkbenchState& state,int frame,const std::string& capture){
+    if(frame==4 || frame==5 || frame==9 || frame==30){
+        const bool rebuild=frame!=5;
+        const auto before=context.GetRayAsReport();
+        context.SetRayBlasRebuild(rebuild);
+        const auto after=context.GetRayAsReport();
+        if(!after.dynamic || after.rebuild!=rebuild || after.revision<=before.revision || after.timingValid)
+            throw std::runtime_error("BLAS selection reused preceding strategy timestamps");
+    }
+    if(frame==16)context.SetHalfAo(true);
+    if(frame==3 || frame==8 || frame==12 || frame==20 || frame==24 || frame==29 || frame==33 || frame==38){
+        const auto r=context.GetRayAsReport();
+        const bool rebuild=frame==12 || frame==20 || frame==33;
+        if(!r.available || !r.dynamic || !r.updates || !r.timingValid || r.rebuild!=rebuild ||
+           !std::isfinite(r.blasMs) || r.blasMs<=0 || !std::isfinite(r.tlasMs) || r.tlasMs<=0 || !std::isfinite(r.totalMs) || r.totalMs<=0)
+            throw std::runtime_error("Workbench AS policy or completed GPU timing mismatch");
+        if(frame==20 && !context.HalfAo())throw std::runtime_error("AS strategy rebuild check did not rebuild the renderer");
+        if(frame==24 && context.HalfAo())throw std::runtime_error("Showcase reset lost defaults");
+        std::cout<<"[Workbench AS] frame="<<frame<<" scene="<<state.scene<<" operation="<<(r.rebuild?"rebuild":"refit")
+                 <<" revision="<<r.revision<<" blas_ms="<<r.blasMs<<" tlas_ms="<<r.tlasMs<<" total_ms="<<r.totalMs<<std::endl;
+        if(!capture.empty())context.CaptureNextFrame(capture+".as-frame"+std::to_string(frame)+".png");
+    }
+}
+
 void QueueReflectionLabSmokeRequest(WorkbenchState& state,int frame){
     if(frame==30)RequestShowcase(state,1);
     if(frame==32)RequestShowcase(state,3);

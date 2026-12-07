@@ -20,8 +20,11 @@ class RayQueryReflections
     bool HasFilter() const { return m_HasFilter; }
     void RecordUpdates(VkCommandBuffer, VkQueryPool timingPool = VK_NULL_HANDLE) const;
     void SetGatherAll(bool enabled) { m_GatherAll = enabled; }
-    void SetRebuildBlas(bool enabled) { m_RebuildBlas = enabled; }
+    void SetRebuildBlas(bool enabled) { if(m_RebuildBlas!=enabled){m_RebuildBlas=enabled;++m_OperationRevision;} }
     bool RebuildBlas() const { return m_RebuildBlas; }
+    uint64_t OperationRevision() const { return m_OperationRevision; }
+    struct SubmittedOperation { bool updates=false,rebuild=false,split=false;uint64_t revision=0; };
+    const SubmittedOperation& LastSubmittedOperation() const { return m_SubmittedOperation; }
     bool DeviceLocalTriangles() const { return m_DeviceLocalTriangles; }
     bool SplitBlas() const { return m_SplitBlas; }
     bool GatherAll() const { return m_GatherAll; }
@@ -30,6 +33,7 @@ class RayQueryReflections
     void ReuseUpdates() { m_ReuseUpdates = true; }
     void MarkSubmitted()
     {
+        m_SubmittedOperation={UpdatesEnabled(),m_RebuildBlas,m_SplitBlas,m_OperationRevision};
         if (UpdatesEnabled() && m_Verify)
             m_Pending = true;
     }
@@ -99,6 +103,8 @@ class RayQueryReflections
     bool m_GatherAll = false;
     bool m_ReuseUpdates = false;
     bool m_RebuildBlas = false;
+    uint64_t m_OperationRevision = 1;
+    SubmittedOperation m_SubmittedOperation;
     bool m_Dynamic = false, m_Verify = false, m_Pending = false;
     bool m_HasAlpha=false, m_HasFilter=false, m_Filtered=true;
     VkAccelerationStructureGeometryKHR Geometry(uint32_t firstTriangle = 0) const;

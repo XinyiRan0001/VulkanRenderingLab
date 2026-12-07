@@ -39,5 +39,6 @@ private:
     float m_History[180]{};
     int m_HistoryOffset = 0;
     double m_MeanTotal = 0;
+    uint64_t m_AsRevision = 0;
     void Release();
 };

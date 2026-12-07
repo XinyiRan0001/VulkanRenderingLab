@@ -141,6 +141,12 @@ public:
     void StartAoTiming(const std::string& path,int warmup,int samples);
     void SetRayGatherAll(bool enabled);
     void SetRayBlasRebuild(bool enabled);
+    struct RayAsReport {
+        bool available=false,dynamic=false,updates=false,rebuild=false,split=false,timingValid=false;
+        uint64_t revision=0;
+        double blasMs=0,tlasMs=0,totalMs=0;
+    };
+    RayAsReport GetRayAsReport() const;
     void ConfigureFixedRayPose(bool reuseUpdates);
     void StartRayTiming(const std::string& path, int warmup, int samples);
     bool AoTimingActive() const { return m_AoTimingActive; }
