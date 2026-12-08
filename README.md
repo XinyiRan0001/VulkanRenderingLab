@@ -8,6 +8,10 @@ The [dynamic-character AS experiment](docs/dynamic-character-rays.md) compares B
 
 In **Animated mirrors** or **Character locomotion**, the right-hand **Acceleration structures** panel switches BLAS refit/rebuild and shows matching completed BLAS, TLAS and GPU frame timings. Strategy changes clear the profiler history; renderer reconstruction preserves the selection, while showcase reset restores defaults.
 
+**Lighting & shadows** provides manual point-light XYZ placement, orbit, brightness, environment fill and PCSS shadow softness controls for inspecting shadow direction and penumbra changes. See the [workbench guide](docs/workbench.md#manual-light-and-shadow-inspection).
+
+Optional **Mirror soft shadows** uses 4–32 alpha-aware shadow rays and an independent world-space source radius for reflected direct lighting. A visibility preview exposes the penumbra; hard/zero-radius fallback, reconstruction and fixed-pose image checks are included. This is a sampled visibility approximation with center-light shading, rather than a physical area-light integrator.
+
 ![PBR character with Toon floor reflections and cool/warm wall reflections](docs/images/stylized-mirrors.png)
 
 ## Open the renderer workbench

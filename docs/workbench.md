@@ -25,6 +25,88 @@ The inspector on the right exposes shadow mode, AO parameters, resolution, tempo
 
 **Reset showcase** rebuilds the current preset and restores rendering defaults, camera, animation, the first guide step and profiler history. It is separate from Reset camera, which only restores framing. Selecting another showcase uses the same deferred resource-rebuild path and resets its presentation settings. Switching AO resolution rebuilds renderer resources while preserving current runtime settings. Panels can scroll on smaller windows. Minimum workbench window size is 1000 x 640. The default is 1600 x 900.
 
+## Manual light and shadow inspection
+
+Expand **Lighting & shadows** in the right inspector. Disable **Auto orbit** to
+move the point light with the X/Y/Z sliders. **Brightness** controls its intensity;
+**Point light** switches direct illumination on/off. Disable **Environment fill**
+to make the direct-light shadow easier to distinguish from HDR ambient lighting.
+
+Choose **PCSS shadows** to adjust **PCSS softness (main view)**, in texels. This changes the
+shadow-map filter extent, not a physical area emitter or its visible size. Hard
+and PCF modes retain their existing fixed filters. The light is omnidirectional,
+so there is no independent orientation: changing its position changes incoming
+light and shadow directions. The existing single perspective shadow map aims at
+the scene center; it is not a full omnidirectional shadow cubemap.
+
+**Reset light** restores a fixed light, default brightness, softness and environment fill.
+Manual settings survive window resizing and AO resource reconstruction. Reset
+showcase or select another showcase to restore defaults. Animation pause and
+light orbit are independent, allowing a frozen character with a moving light.
+`--workbench-light-test` checks manual settings, overhead light placement,
+resource reconstruction, light/reset behavior and scene changes.
+
+Toon and cool/warm mirrors use the same point-light position, RGB intensity and
+inverse-square falloff as the PBR hit shader. Their artistic bands/palettes remain,
+but direct lighting is multiplied by ray-query visibility; HDR irradiance supplies
+a separate environment fill. Disabling both contributions no longer leaves a
+fixed style brightness floor. Outer mirror filters retain the incoming lighting
+amplitude instead of restoring a constant nested-reflection brightness.
+Enable **Mirror soft shadows** to average visibility from a sampled disk around
+the point light. **Mirror source radius** is in world units; it is independent of
+PCSS's texel-space filter. Choose 4/8/16/32 shadow rays for the cost/quality tradeoff;
+the explicit **1 shadow ray (hard)** option or a zero radius recovers the center
+point-light result. The default remains hard shadows, with a stored soft radius
+of 0.25 and an eight-ray budget ready to enable.
+
+**Mirror shadow visibility** previews the terminal reflected surface's visibility
+in Animated mirrors and Character locomotion: black is blocked, white visible,
+and intermediate gray represents partial visibility. Misses or exhausted mirror
+bounce budgets also use 0.5 gray. Turn this preview off to return to the normal
+Toon/cool-warm/PBR shading. Alpha-tested geometry uses the same acceptance rules
+for every shadow ray, including split BLAS and nested mirror paths.
+
+This is a deterministic Vogel-disk visibility approximation, with a disk facing
+each receiver. BRDF, lighting direction and inverse-square falloff still use the
+center light; it is not a full physical area-emitter integral. Low sample counts
+can show discrete bands. No frame-varying shadow noise or new denoising pass is
+introduced. Only reflected direct-light visibility is softened; environment fill
+is independent and primary shadows retain their selected shadow-map technique.
+Changing radius, sample count or preview invalidates rough-reflection and final
+TAA history. Controls survive resource reconstruction and reset with the light
+or showcase. The profiler's main/trace intervals include the extra traversal work.
+In rough reflections, reflection samples and shadow samples multiply traversal
+work; compare budgets with the profiler rather than assuming a fixed frame cost.
+
+The light smoke test also records a fixed-pose lighting series: brightness 7/1,
+point light off, environment-only fill, zero intensity, moved light, moved while
+disabled, both contributions enabled, and a PBR-style reference. Run:
+
+```powershell
+./build/Release/VulkanRenderingLab.exe --workbench-light-test --width 1600 --height 1000 --capture build/mirror-light-response/panel
+python tools/analyze-mirror-lighting.py build/mirror-light-response/panel
+python tools/analyze-mirror-shadows.py build/mirror-light-response/panel
+```
+
+The Pillow-based analyzer selects style-affected pixels in fixed floor/wall mirror
+regions using the common-pose styles/PBR pair. It checks dimming, light-off versus
+zero-intensity equivalence, independent environment fill, enabled-position response
+and disabled-position invariance, excluding the UI and profiler. These sampled
+image checks cover this showcase/camera, not all geometry or lighting situations.
+
+The soft-shadow extension checks hard/zero-radius/one-ray pixel equivalence,
+fractional visibility levels at 8 versus 32 samples, increased penumbra area at
+radius 0.6 versus 0.2, actual shaded-image changes, zero-intensity equivalence,
+and visibility preservation after an AO resource reconstruction. In the tested
+1600 x 1000 capture, the floor/wall regions contained 1195/662 partial-visibility
+pixels at radius 0.6 and 32 samples, versus 436/278 at radius 0.2. Both regions
+resolved 7 intermediate levels with 8 samples and 31 with 32. Hard fallback and
+reconstruction comparisons had zero channel difference. These are image
+regression results, not a controlled performance benchmark.
+Combined/split BLAS captures matched exactly for hard visibility, 32-sample soft
+visibility and the final shaded result. Rough-reflection, reflection-lab and AS
+panel smoke runs and alpha-aware ray validation passed synchronization checks.
+
 ## Suggested interview walkthrough
 
 The [three-minute portfolio route (Chinese)](portfolio-demo.zh-CN.md) gives timed actions, a spoken outline, supported claims and recording preparation. For a longer conversation, use all four pages:

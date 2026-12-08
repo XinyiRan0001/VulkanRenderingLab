@@ -19,5 +19,6 @@ struct UniformBufferObject
 
     PointLight pointLight;
     glm::vec4 cameraPosition;
-    glm::vec4 lightingSettings{0.0f}; // rotation radians, lighting component, reserved
+    glm::vec4 lightingSettings{0.f,0.f,0.f,18.f}; // environment rotation, component, AO enabled, PCSS softness (texels)
+    glm::vec4 rayShadowSettings{0.f,1.f,0.f,0.f}; // radius (world units), samples, visibility preview, reserved
 };

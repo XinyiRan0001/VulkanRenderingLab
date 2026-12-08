@@ -129,7 +129,7 @@ int main(int argc, char **argv)
         int reviewContinuousStage=0,reviewGroundFrames=0;
         int motionReview=0,reviewReleaseFrame=240;
         bool workbenchCharacter=false,workbenchCharacterTest=false;
-        bool workbenchLab=false,workbenchLabTest=false,workbenchAsTest=false;
+        bool workbenchLab=false,workbenchLabTest=false,workbenchAsTest=false,workbenchLightTest=false;
         bool taa=false,taaJitter=true,taaCycle=false;int taaResetFrame=-1;std::string taaDump;
         bool workbenchSmoke = false, workbenchVisibilityTest = false, workbenchRoughTest = false;
         bool renderdocCapture = false;
@@ -263,6 +263,7 @@ int main(int argc, char **argv)
             if(option=="--workbench-lab"){workbench=true;workbenchLab=true;continue;}
             if(option=="--workbench-lab-test"){workbench=true;workbenchLab=workbenchLabTest=true;continue;}
             if(option=="--workbench-as-test"){workbench=workbenchAsTest=true;continue;}
+            if(option=="--workbench-light-test"){workbench=workbenchLightTest=true;continue;}
             if(option=="--reflection-adaptive-score" && i+1<argc){
                 const std::string value=argv[++i];
                 if(value!="spatial" && value!="temporal")throw std::runtime_error("Adaptive score must be spatial|temporal");
@@ -660,7 +661,7 @@ int main(int argc, char **argv)
                     "[--lighting-view 0..3] [--environment-degrees angle]");
         }
         if(walkLoopStartProvided || walkLoopEndProvided || walkLoopPreview){
-            if(!workbench || !workbenchCharacter || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest || workbenchCharacterTest || workbenchAsTest || workbenchSmoke || workbenchLabTest || workbenchRoughTest || workbenchVisibilityTest)
+            if(!workbench || !workbenchCharacter || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest || workbenchCharacterTest || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchLabTest || workbenchRoughTest || workbenchVisibilityTest)
                 throw std::runtime_error("Walk loop options require --workbench-character without automated tests");
             if(walkLoopStartProvided!=walkLoopEndProvided || !std::isfinite(walkLoopStart) || !std::isfinite(walkLoopEnd) || (walkLoopStartProvided && (walkLoopStart<0 || walkLoopEnd<=walkLoopStart)))throw std::runtime_error("Provide both finite walk loop endpoints");
         }
@@ -688,7 +689,7 @@ int main(int argc, char **argv)
         }
         if(stairFlatFoot && !workbenchStairsInspect)throw std::runtime_error("Flat-foot comparison requires stair inspection");
         if(!std::isfinite(stairInspectTime) || stairInspectTime<0 || stairInspectTime>StairCourse::Duration)throw std::runtime_error("Invalid stair inspection time");
-        if(motionReview && (workbenchStairsInspect || workbenchStairsTest || workbenchRouteTest || workbenchFootLockTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchAsTest || workbenchSmoke || workbenchLabTest || workbenchVisibilityTest || workbenchRoughTest || taa))throw std::runtime_error("Motion review cannot combine other workbench test/inspection modes");
+        if(motionReview && (workbenchStairsInspect || workbenchStairsTest || workbenchRouteTest || workbenchFootLockTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchLabTest || workbenchVisibilityTest || workbenchRoughTest || taa))throw std::runtime_error("Motion review cannot combine other workbench test/inspection modes");
         if(reviewFootLock && motionReview!=1)throw std::runtime_error("Review foot locking requires walking review");
         if(reviewStartStop && (motionReview!=1 || !reviewFootLock))throw std::runtime_error("Start/stop review requires grounded walking review");
         if(reviewTurnStop && (motionReview!=1 || !reviewFootLock || reviewStartStop))throw std::runtime_error("Turn/stop review requires exclusive grounded walking review");
@@ -700,7 +701,7 @@ int main(int argc, char **argv)
         if(reviewPhaseStop && (motionReview!=1 || reviewSourceClip || reviewFootLock || reviewStartStop || reviewTurnStop))throw std::runtime_error("Phase stop review requires exclusive controlled walking review");
         if (workbench) {
             if(motionReview && !frameLimit)frameLimit=motionReview==1?360:330;
-            if(int(workbenchAsTest)+int(workbenchStairs)+int(workbenchSmoke)+int(workbenchVisibilityTest)+int(workbenchRoughTest)+int(workbenchLabTest)+int(workbenchCharacterTest)+int(workbenchLoopTest)+int(workbenchContactTest)+int(workbenchFootLockTest)+int(workbenchRouteTest)>1) throw std::runtime_error("Workbench test modes cannot be combined");
+            if(int(workbenchLightTest)+int(workbenchAsTest)+int(workbenchStairs)+int(workbenchSmoke)+int(workbenchVisibilityTest)+int(workbenchRoughTest)+int(workbenchLabTest)+int(workbenchCharacterTest)+int(workbenchLoopTest)+int(workbenchContactTest)+int(workbenchFootLockTest)+int(workbenchRouteTest)>1) throw std::runtime_error("Workbench test modes cannot be combined");
             if (!rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() ||
                 verifyRay || (verifyPrepass && !reviewSourceClip) || verifyCulling || !legIkSide.empty() ||
                 aoCycleTest || temporalCycle || aoResolutionCycle || rayCycle || reflectionTemporalCycle)
@@ -725,6 +726,7 @@ int main(int argc, char **argv)
             if(workbenchRoughTest && !frameLimit) frameLimit=32;
             if(workbenchLabTest && !frameLimit) frameLimit=40;
             if(workbenchAsTest && !frameLimit) frameLimit=40;
+            if(workbenchLightTest && !frameLimit) frameLimit=136;
         }
         if (!aoTimingPath.empty())
         {
@@ -848,7 +850,7 @@ int main(int argc, char **argv)
             throw std::runtime_error("--animation-controls-test requires --animated-scene and --frames >=13");
         if (!animatedPath.empty() && !rayScene && !yawSpecified)
             yaw = legIkSide.empty()?90.f:legIkSide=="right"?45.f:135.f;
-        if(taa && (workbenchStairsTest || reflectionMotionScene || !rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() || workbenchAsTest || workbenchSmoke || workbenchRoughTest || workbenchVisibilityTest || workbenchLabTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest))throw std::runtime_error("Basic TAA cannot combine rigid experiments, benchmark captures or workbench smoke modes");
+        if(taa && (workbenchStairsTest || reflectionMotionScene || !rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchRoughTest || workbenchVisibilityTest || workbenchLabTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest))throw std::runtime_error("Basic TAA cannot combine rigid experiments, benchmark captures or workbench smoke modes");
         if(!taaDump.empty() && (!frameLimit || !taa))throw std::runtime_error("TAA dumps require bounded frames and --taa on");
         if(taaCycle && (!taa || frameLimit<12))throw std::runtime_error("TAA cycle requires --taa on and at least 12 frames");
         if(taaResetFrame>=0 && (!taa || !frameLimit || taaResetFrame>=frameLimit))throw std::runtime_error("TAA reset frame must be within a bounded TAA run");
@@ -1143,6 +1145,13 @@ int main(int argc, char **argv)
                     if(frames==26)RequestShowcase(*workbenchState,4);
                     if(frames==34)RequestShowcase(*workbenchState,0);
                 }
+                if(workbenchLightTest){
+                    if(frames==29)RequestShowcaseReset(*workbenchState);
+                    if(frames==34)RequestShowcase(*workbenchState,4);
+                    if(frames==40)RequestShowcase(*workbenchState,0);
+                    if(frames==128)RequestShowcaseReset(*workbenchState);
+                    if(frames==132)RequestShowcase(*workbenchState,4);
+                }
                 if(workbenchSmoke) QueueShowcaseSmokeRequest(*workbenchState,frames);
                 if(workbenchRoughTest && frames==28) RequestShowcaseReset(*workbenchState);
                 if(workbenchVisibilityTest && frames==18) RequestShowcaseReset(*workbenchState);
@@ -1158,6 +1167,7 @@ int main(int argc, char **argv)
                 if(workbenchRoughTest) ExerciseRoughReflectionSmokeFrame(*context,*workbenchState,frames,capturePath);
                 if(workbenchLabTest) ExerciseReflectionLabSmokeFrame(*context,*workbenchState,frames,capturePath);
                 if(workbenchAsTest) ExerciseRayAsSmokeFrame(*context,*workbenchState,frames,capturePath);
+                if(workbenchLightTest) ExerciseLightSmokeFrame(*context,*workbenchState,frames,capturePath);
                 AdvanceReflectionLab(*context,*workbenchState,frameLimit?(frames?1./60.:0.):deltaTime);
             }
 

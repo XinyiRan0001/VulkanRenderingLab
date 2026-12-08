@@ -33,6 +33,7 @@ private:
     glm::vec3 m_PreviousCamera{},m_PreparedCamera{};
     glm::ivec4 m_PreviousSettings{},m_PreparedSettings{};
     glm::vec4 m_PreviousLighting{},m_PreparedLighting{};
+    glm::vec4 m_PreviousRayShadows{},m_PreparedRayShadows{};
     std::string m_Dump;
     glm::vec2 m_LastJitter{},m_PreviousJitter{};
     void Release();

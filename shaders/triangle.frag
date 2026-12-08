@@ -22,6 +22,7 @@ layout(binding = 0) uniform UniformBufferObject
 
     vec4 cameraPosition;
     vec4 lightingSettings;
+    vec4 rayShadowSettings;
 } ubo;
 
 layout(binding = 1) uniform sampler2D texSampler;
@@ -349,13 +350,14 @@ float CalculateShadow(
             0.0001
         );
 
-    const float lightRadius = 18.0;
+    // PCSS filter extent in shadow-map texels; not an area emitter radius.
+    float lightRadius = clamp(ubo.lightingSettings.w,1.0,32.0);
 
     float filterRadius =
         clamp(
             penumbraRatio * lightRadius,
             1.0,
-            18.0
+            lightRadius
         );
 
     vec2 texelSize =
@@ -761,6 +763,34 @@ void ProceedMirror(rayQueryEXT query){while(rayQueryProceedEXT(query)){
         if(accept)rayQueryConfirmIntersectionEXT(query);
     }
 }}
+float MirrorShadowRay(vec3 position,vec3 normal,vec3 lightPosition){
+    vec3 offset=lightPosition-position;float distance=length(offset);
+    if(distance<=4.0*ray.settings.z)return 1.0;
+    vec3 direction=offset/distance;
+    if(dot(normal,direction)<=0.0)return 0.0;
+    rayQueryEXT shadow;
+    rayQueryInitializeEXT(shadow,rayScene,gl_RayFlagsTerminateOnFirstHitEXT,255,
+        position+normal*ray.settings.z,ray.settings.z,direction,distance-2.0*ray.settings.z);
+    ProceedMirror(shadow);
+    return rayQueryGetIntersectionTypeEXT(shadow,true)==gl_RayQueryCommittedIntersectionNoneEXT?1.0:0.0;
+}
+float MirrorShadowVisibility(vec3 position,vec3 normal,vec3 lightDirection,float lightDistance){
+    if(ubo.pointLight.color.a<=0.0 || lightDistance<=4.0*ray.settings.z || dot(normal,lightDirection)<=0.0)return 1.0;
+    float radius=max(ubo.rayShadowSettings.x,0.0);
+    int count=int(clamp(ubo.rayShadowSettings.y,1.0,32.0)+.5);
+    if(radius<=0.0 || count<=1)return MirrorShadowRay(position,normal,ubo.pointLight.position.xyz);
+    // Deterministic equal-area Vogel disk facing the receiver. This averages
+    // visibility, keeping center-light BRDF/falloff; it is not an area-light integral.
+    vec3 axis=abs(lightDirection.y)>.99?vec3(0,0,1):vec3(0,1,0);
+    vec3 tangent=normalize(cross(axis,lightDirection)),bitangent=cross(lightDirection,tangent);
+    float visible=0.0;
+    for(int i=0;i<count;++i){
+        float r=radius*sqrt((float(i)+.5)/float(count)),angle=2.39996323*float(i);
+        vec3 samplePosition=ubo.pointLight.position.xyz+r*(cos(angle)*tangent+sin(angle)*bitangent);
+        visible+=MirrorShadowRay(position,normal,samplePosition);
+    }
+    return visible/float(count);
+}
 // Outer mirrors filter the inner mirror's linear radiance, not its source albedo.
 vec3 FilterMirrorImage(vec3 radiance,int style){
     float luminance=dot(radiance,vec3(.2126,.7152,.0722));
@@ -769,10 +799,12 @@ vec3 FilterMirrorImage(vec3 radiance,int style){
     if(style==1){
         float band=.10+.20*smoothstep(.18,.21,tone)+.32*smoothstep(.40,.43,tone);
         // Preserve the inner palette while simplifying its brightness.
-        return radiance*(band/max(luminance,.025));
+        // Keep the incoming energy: nested mirrors must not restore a fixed
+        // brightness floor when the terminal surface is dimmed or unlit.
+        return radiance*(.55+.45*band);
     }
-    return mix(vec3(.035,.12,.42),vec3(1.35,.55,.10),smoothstep(.08,.55,tone))
-           *(.4+.8*sqrt(luminance));
+    vec3 palette=mix(vec3(.035,.12,.42),vec3(1.35,.55,.10),smoothstep(.08,.55,tone));
+    return palette*(luminance/max(dot(palette,vec3(.2126,.7152,.0722)),.00001));
 }
 // Environment filtering preserves radiance detail instead of flattening it to a palette.
 vec3 FilterMirrorEnvironment(vec3 radiance,int style,float strength){
@@ -820,6 +852,7 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
         bool found=rayQueryGetIntersectionTypeEXT(query,true)==gl_RayQueryCommittedIntersectionTriangleEXT;
         if(segment==0){hit=found;if(found)distance=rayQueryGetIntersectionTEXT(query,true);}
         if(!found){
+            if(ubo.rayShadowSettings.z>.5)return vec3(.5);
             vec3 environment=ubo.shadowSettings.y!=0?
                 textureLod(prefilteredEnvironmentMap,RotateEnvironment(direction),0).rgb:vec3(0);
             // Same environment filter for direct and nested paths. Share the artistic
@@ -840,7 +873,7 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
         if(triangle.properties.z<.5)break;
         // Never shade an intermediate mirror as an opaque painted surface.
         // The bounded path returns no extra radiance if the budget is exhausted.
-        if(singleBounce || segment==2)return vec3(0);
+        if(singleBounce || segment==2)return ubo.rayShadowSettings.z>.5?vec3(.5):vec3(0);
         styles[count]=ray.settings.x>1.5?int(triangle.properties.z+.5)-1:0;
         weights[count]=FresnelSchlick(max(dot(normal,-direction),0.0),
                                     mix(vec3(.04),triangle.color.rgb,triangle.properties.x));
@@ -850,34 +883,41 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
     }
     vec3 lightOffset=ubo.pointLight.position.xyz-position;
     float lightDistance=length(lightOffset);vec3 lightDirection=lightOffset/max(lightDistance,.0001);
-    float visibility=1;
-    if(lightDistance>4*ray.settings.z && dot(normal,lightDirection)>0){rayQueryEXT shadow;rayQueryInitializeEXT(shadow,rayScene,gl_RayFlagsTerminateOnFirstHitEXT,255,position+normal*ray.settings.z,ray.settings.z,lightDirection,lightDistance-2*ray.settings.z);ProceedMirror(shadow);if(rayQueryGetIntersectionTypeEXT(shadow,true)!=gl_RayQueryCommittedIntersectionNoneEXT)visibility=0;}
+    float visibility=MirrorShadowVisibility(position,normal,lightDirection,lightDistance);
+    if(ubo.rayShadowSettings.z>.5)return vec3(visibility);
     float metallic=triangle.properties.x,roughness=triangle.properties.y;vec3 color=triangle.color.rgb;if((int(triangle.properties.w)&1)!=0)color*=textureLod(rayAtlas,RayUv(triangle,bary),0).rgb;
     // Shade the terminal surface using the innermost receiver, then unwind the path.
+    vec3 lightRadiance=ubo.pointLight.color.rgb*ubo.pointLight.color.a/max(lightDistance*lightDistance,.01);
     int style=styles[count-1];
+    vec3 environmentDiffuse=vec3(0);
+    if((style==1 || style==2) && ubo.shadowSettings.y!=0)
+        environmentDiffuse=texture(irradianceMap,RotateEnvironment(normal)).rgb;
     if(style==1){
         float ndl=max(dot(normal,lightDirection),0.0);
         // A narrow continuous transition softens the lighting-band boundary.
         float width=.015;
         float band=.28+.35*smoothstep(.28-width,.28+width,ndl)
                         +.37*smoothstep(.68-width,.68+width,ndl);
-        band=mix(.22,band,visibility);
         float luminance=dot(color,vec3(.2126,.7152,.0722));
         // Preserve the atlas hue, but give near-black fabric an ink-blue floor.
         // A multiplicative light ramp alone cannot reveal a black base color.
         float ink=1.0-smoothstep(.015,.16,luminance);
         vec3 painted=mix(color,vec3(.10,.14,.26),ink);
         vec3 tint=mix(vec3(.65,.57,.88),vec3(1.04,1.0,.90),band);
-        return ResolveMirrorStyles(painted*(.38+1.05*band)*tint,styles,weights,count);
+        vec3 direct=painted*(.38+1.05*band)*tint*lightRadiance*visibility*smoothstep(0.0,.08,ndl);
+        vec3 ambient=painted*vec3(.65,.57,.88)*environmentDiffuse*.35;
+        return ResolveMirrorStyles(direct+ambient,styles,weights,count);
     }
     if(style==2){
         float facing=dot(normal,lightDirection)*.5+.5;
-        float tone=mix(.12,facing,visibility);
         vec3 cool=vec3(.035,.12,.42),warm=vec3(1.35,.55,.10);
         float luminance=dot(color,vec3(.2126,.7152,.0722));
-        return ResolveMirrorStyles(mix(cool,warm,smoothstep(.2,.85,tone))*(.4+.8*sqrt(max(luminance,0.0))),styles,weights,count);
+        float pigment=.4+.8*sqrt(max(luminance,0.0));
+        vec3 direct=mix(cool,warm,smoothstep(.2,.85,facing))*pigment*lightRadiance*visibility*smoothstep(0.0,.08,max(dot(normal,lightDirection),0.0));
+        vec3 ambient=cool*pigment*environmentDiffuse*.65;
+        return ResolveMirrorStyles(direct+ambient,styles,weights,count);
     }
-    vec3 radiance=EvaluateCookTorranceLight(color,normal,-direction,lightDirection,ubo.pointLight.color.rgb*ubo.pointLight.color.a/max(lightDistance*lightDistance,.01),metallic,roughness)*visibility;
+    vec3 radiance=EvaluateCookTorranceLight(color,normal,-direction,lightDirection,lightRadiance,metallic,roughness)*visibility;
     if(ubo.shadowSettings.y!=0){
         float ndv=max(dot(normal,-direction),.001);vec3 fresnel=FresnelSchlickRoughness(ndv,mix(vec3(.04),color,metallic),roughness);vec2 brdf=texture(brdfLUT,vec2(ndv,roughness)).rg;
         radiance+=(1-fresnel)*(1-metallic)*texture(irradianceMap,RotateEnvironment(normal)).rgb*color;
@@ -1107,6 +1147,7 @@ void main()
         }else rayRadiance=material.properties.w>3.5?
             TraceRoughReflection(fragWorldPosition,normal,viewDirection,roughness,mix(vec3(.04),baseColor,metallic),8u,false,0u,ivec2(gl_FragCoord.xy),rayHit,rayDistance):
             TraceMirror(fragWorldPosition,normal,normalize(reflect(-viewDirection,normal)),false,rayHit,rayDistance);
+        if(ubo.rayShadowSettings.z>.5){outColor=vec4(rayRadiance,1);return;}
         if(ray.settings.y>1.5){outColor=vec4(rayHit?vec3(.05,.8,.15):vec3(.5,.05,.7),1);return;}
         if(ray.settings.y>.5){outColor=vec4(1-exp(-rayRadiance),1);return;}
     }

@@ -11,8 +11,11 @@ int main(){
         state.Prepare(key);Require(state.Frames()==0,"Prepare must not count an unsubmitted frame");state.Submit();
         f=state.Prepare(key);Require(!f.reset && f.previous==1 && f.phase==1,"Static frame must reuse submitted history");state.Submit();
         key[0]=.1f;f=state.Prepare(key);Require(f.reset && f.previous==0 && f.phase==2,"Camera change must clear history but vary samples");state.Submit();
-        key[84]=.52f;f=state.Prepare(key);Require(f.reset && f.previous==0,"Pose change must clear history");state.Submit();
-        key[88]=64;f=state.Prepare(key);Require(f.reset && f.previous==0,"Sampling change must clear history");state.Submit();
+        key[84]=.25f;f=state.Prepare(key);Require(f.reset && f.previous==0,"Shadow radius change must clear history");state.Submit();
+        key[85]=32;f=state.Prepare(key);Require(f.reset && f.previous==0,"Shadow sample count change must clear history");state.Submit();
+        key[86]=1;f=state.Prepare(key);Require(f.reset && f.previous==0,"Shadow visibility preview must clear history");state.Submit();
+        key[88]=.52f;f=state.Prepare(key);Require(f.reset && f.previous==0,"Pose change must clear history");state.Submit();
+        key[92]=64;f=state.Prepare(key);Require(f.reset && f.previous==0,"Sampling change must clear history");state.Submit();
         for(int i=0;i<100;++i){state.Prepare(key);state.Submit();}
         Require(state.Frames()==64 && state.Prepare(key).previous==63,"History must cap with normalized 1/64 updates");
         const auto phase=state.Current().phase;

@@ -72,14 +72,14 @@ FinalTaa::~FinalTaa(){Release();}
 glm::vec2 FinalTaa::Jitter() const {return m_Enabled && m_Jitter?TaaJitter(m_Frame):glm::vec2(0);}
 void FinalTaa::Update(const UniformBufferObject& ubo,bool active){
     const auto camera=glm::vec3(glm::inverse(ubo.view)[3]);
-    if(m_Valid && (glm::distance(camera,m_PreviousCamera)>1.f || ubo.shadowSettings!=m_PreviousSettings || ubo.lightingSettings!=m_PreviousLighting ||
+    if(m_Valid && (glm::distance(camera,m_PreviousCamera)>1.f || ubo.shadowSettings!=m_PreviousSettings || ubo.lightingSettings!=m_PreviousLighting || ubo.rayShadowSettings!=m_PreviousRayShadows ||
        std::abs(ubo.proj[0][0]-m_PreviousProjection[0][0])>1e-4f || std::abs(ubo.proj[1][1]-m_PreviousProjection[1][1])>1e-4f))Reset();
     m_PreparedReset=m_Reset;m_PreparedActive=active && m_Enabled;m_PreparedProjection=ubo.proj;
     m_State.settings=glm::ivec4(m_Extent.width,m_Extent.height,m_PreparedActive && m_Valid && m_PreparedReset==m_SubmittedReset?1:0,m_RayScene?1:0);
     m_State.jitter=glm::vec4(m_PreparedActive?Jitter():glm::vec2(0),m_PreviousJitter);
-    m_Uniform->UploadData(&m_State,sizeof(m_State));m_PreparedCamera=camera;m_PreparedSettings=ubo.shadowSettings;m_PreparedLighting=ubo.lightingSettings;
+    m_Uniform->UploadData(&m_State,sizeof(m_State));m_PreparedCamera=camera;m_PreparedSettings=ubo.shadowSettings;m_PreparedLighting=ubo.lightingSettings;m_PreparedRayShadows=ubo.rayShadowSettings;
 }
-void FinalTaa::MarkSubmitted(){m_LastState=m_State;m_SubmittedReset=m_PreparedReset;m_Valid=m_PreparedActive;m_PreviousProjection=m_PreparedProjection;m_PreviousCamera=m_PreparedCamera;m_PreviousSettings=m_PreparedSettings;m_PreviousLighting=m_PreparedLighting;m_LastFrame=++m_Submissions;m_LastJitter=glm::vec2(m_State.jitter);m_PreviousJitter=m_LastJitter;if(m_PreparedActive)++m_Frame;m_Pending=bool(m_Readback);}
+void FinalTaa::MarkSubmitted(){m_LastState=m_State;m_SubmittedReset=m_PreparedReset;m_Valid=m_PreparedActive;m_PreviousProjection=m_PreparedProjection;m_PreviousCamera=m_PreparedCamera;m_PreviousSettings=m_PreparedSettings;m_PreviousLighting=m_PreparedLighting;m_PreviousRayShadows=m_PreparedRayShadows;m_LastFrame=++m_Submissions;m_LastJitter=glm::vec2(m_State.jitter);m_PreviousJitter=m_LastJitter;if(m_PreparedActive)++m_Frame;m_Pending=bool(m_Readback);}
 void FinalTaa::Record(VkCommandBuffer cmd,VkImage swap) const {
     Transition(cmd,swap,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);Transition(cmd,m_Input->GetHandle(),VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkImageCopy copy{};copy.srcSubresource=copy.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.extent={m_Extent.width,m_Extent.height,1};

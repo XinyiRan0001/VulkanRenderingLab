@@ -4,6 +4,88 @@
 #include <cmath>
 #include <iostream>
 
+void ExerciseLightSmokeFrame(VulkanContext& context,WorkbenchState& state,int frame,const std::string& capture){
+    if(frame>=76){
+        auto light=context.GetLightControls();
+        if(frame==76){state.styles=true;context.SetMirrorStyles(true);light.orbit=false;light.position={3,3,3};light.intensity=7;light.enabled=true;light.environment=false;
+            light.mirrorSoftShadows=false;light.mirrorShadowPreview=true;light.mirrorShadowRadius=.6f;light.mirrorShadowSamples=8;}
+        if(frame==80)light.mirrorSoftShadows=true;
+        if(frame==84)light.mirrorShadowSamples=32;
+        if(frame==88)light.mirrorShadowRadius=0;
+        if(frame==92){light.mirrorShadowRadius=.6f;light.mirrorShadowSamples=1;}
+        if(frame==96){light.mirrorShadowRadius=.2f;light.mirrorShadowSamples=32;}
+        if(frame==100){light.mirrorShadowRadius=.6f;light.mirrorShadowSamples=8;light.mirrorShadowPreview=false;}
+        if(frame==104)light.mirrorSoftShadows=false;
+        if(frame==108){light.mirrorSoftShadows=true;light.mirrorShadowSamples=32;}
+        if(frame==112)light.enabled=false;
+        if(frame==116){light.enabled=true;light.intensity=0;}
+        if(frame==120){light.intensity=7;light.mirrorShadowPreview=true;context.SetHalfAo(true);}
+        if(frame<126)context.SetLightControls(light);
+        if(frame==125){
+            const auto saved=context.GetLightControls();
+            if(!context.HalfAo() || !saved.mirrorSoftShadows || !saved.mirrorShadowPreview || saved.mirrorShadowRadius!=.6f || saved.mirrorShadowSamples!=32)
+                throw std::runtime_error("Mirror soft shadow settings lost through reconstruction");
+        }
+        if(frame==126)context.ResetLightControls();
+        if(frame>=126){const auto reset=context.GetLightControls();if(reset.mirrorSoftShadows || reset.mirrorShadowPreview || reset.mirrorShadowRadius!=.25f || reset.mirrorShadowSamples!=8)
+            throw std::runtime_error("Mirror shadow reset/showcase defaults failed");}
+        if(frame%4==3 || frame==125){
+            const auto c=context.GetLightControls();std::cout<<"[Mirror Soft Shadow] frame="<<frame<<" soft="<<c.mirrorSoftShadows<<" radius="<<c.mirrorShadowRadius<<" samples="<<c.mirrorShadowSamples<<" preview="<<c.mirrorShadowPreview<<std::endl;
+            if(!capture.empty())context.CaptureNextFrame(capture+".shadow-frame"+std::to_string(frame)+".png");
+        }
+        return;
+    }
+    // A fixed pose/camera isolates each lighting input. The last PBR reference
+    // supplies a mask of pixels affected by the two mirror styles.
+    if(frame>=40){
+        auto light=context.GetLightControls();
+        if(frame==40){light.orbit=false;light.environment=false;light.enabled=true;light.intensity=7;light.softness=18;light.position={3,3,3};
+            if(context.Playback()){context.SetAnimationTime(.8f);context.Playback()->playing=false;}}
+        if(frame==44)light.intensity=1;
+        if(frame==48)light.enabled=false;
+        if(frame==52)light.environment=true;
+        if(frame==56){light.environment=false;light.enabled=true;light.intensity=0;}
+        if(frame==60){light.intensity=7;light.position={-3,3,2};}
+        if(frame==64)light.enabled=false;
+        if(frame==68){light.enabled=true;light.environment=true;light.position={3,3,3};}
+        if(frame==72){state.styles=false;context.SetMirrorStyles(false);}
+        context.SetLightControls(light);
+        if(frame%4==3){
+            std::cout<<"[Mirror Light Response] frame="<<frame<<" intensity="<<light.intensity<<" enabled="<<light.enabled<<" environment="<<light.environment<<" styles="<<state.styles<<std::endl;
+            if(!capture.empty())context.CaptureNextFrame(capture+".light-frame"+std::to_string(frame)+".png");
+        }
+        return;
+    }
+    if(frame==0){
+        auto light=context.GetLightControls();light.orbit=false;light.environment=false;light.position={3,3,3};light.softness=1;
+        context.SetLightControls(light);if(context.Playback())context.Playback()->playing=false;
+    }
+    if(frame==4 || frame==8 || frame==12 || frame==21){
+        auto light=context.GetLightControls();
+        if(frame==4)light.softness=32;
+        if(frame==8)light.position={-3,3,2};
+        if(frame==12)light.position={0,4,0};
+        if(frame==21)light.enabled=false;
+        context.SetLightControls(light);
+    }
+    if(frame==16)context.SetHalfAo(true);
+    if(frame==25){context.ResetLightControls();if(context.GetLightControls().orbit)throw std::runtime_error("Light reset should restore a fixed light");}
+    if(frame==26){auto light=context.GetLightControls();light.orbit=true;context.SetLightControls(light);}
+    if(frame==3 || frame==7 || frame==11 || frame==15 || frame==20 || frame==24 || frame==28 || frame==33 || frame==38){
+        const auto light=context.GetLightControls();
+        if(frame<=24){
+            const glm::vec3 expected=frame<8?glm::vec3(3,3,3):frame<12?glm::vec3(-3,3,2):glm::vec3(0,4,0);
+            if(light.orbit || light.environment || light.enabled!=(frame!=24) || glm::length(light.position-expected)>.001f || light.softness!=(frame==3?1.f:32.f) || light.intensity!=7.f)
+                throw std::runtime_error("Manual light settings or reconstruction persistence failed");
+        }else if(light.orbit!=(frame==28) || !light.enabled || !light.environment || light.intensity!=7 || light.softness!=18)
+            throw std::runtime_error("Light reset/showcase defaults failed");
+        if(frame==20 && !context.HalfAo())throw std::runtime_error("Light preservation check did not rebuild renderer");
+        std::cout<<"[Workbench Light] frame="<<frame<<" scene="<<state.scene<<" orbit="<<light.orbit
+                 <<" position="<<light.position.x<<','<<light.position.y<<','<<light.position.z<<" softness="<<light.softness<<" enabled="<<light.enabled<<std::endl;
+        if(!capture.empty())context.CaptureNextFrame(capture+".light-frame"+std::to_string(frame)+".png");
+    }
+}
+
 void ExerciseRayAsSmokeFrame(VulkanContext& context,WorkbenchState& state,int frame,const std::string& capture){
     if(frame==4 || frame==5 || frame==9 || frame==30){
         const bool rebuild=frame!=5;

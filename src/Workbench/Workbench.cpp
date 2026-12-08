@@ -193,6 +193,36 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##shadows", &state.shadow, "No shadows\0Hard shadows\0PCF shadows\0PCSS shadows\0"))
             context.SetWorkbenchShadow(state.shadow);
+        auto light=context.GetLightControls();bool changed=false;
+        changed|=ImGui::Checkbox("Point light",&light.enabled);
+        changed|=ImGui::Checkbox("Auto orbit",&light.orbit);
+        ImGui::BeginDisabled(light.orbit);
+        ImGui::SetNextItemWidth(-1);changed|=ImGui::SliderFloat("##light-x",&light.position.x,-6.f,6.f,"X %.2f");
+        ImGui::SetNextItemWidth(-1);changed|=ImGui::SliderFloat("##light-y",&light.position.y,.2f,7.f,"Y %.2f");
+        ImGui::SetNextItemWidth(-1);changed|=ImGui::SliderFloat("##light-z",&light.position.z,-6.f,6.f,"Z %.2f");
+        ImGui::EndDisabled();
+        ImGui::TextUnformatted("Brightness");ImGui::SetNextItemWidth(-1);
+        changed|=ImGui::SliderFloat("##light-intensity",&light.intensity,0.f,30.f,"%.1f");
+        ImGui::BeginDisabled(state.shadow!=3);
+        ImGui::TextUnformatted("PCSS softness (main view)");ImGui::SetNextItemWidth(-1);
+        changed|=ImGui::SliderFloat("##light-softness",&light.softness,1.f,32.f,"%.1f texels");
+        ImGui::EndDisabled();
+        if(asBefore.available){
+            changed|=ImGui::Checkbox("Mirror soft shadows",&light.mirrorSoftShadows);
+            ImGui::BeginDisabled(!light.mirrorSoftShadows);
+            ImGui::TextUnformatted("Mirror source radius (world units)");ImGui::SetNextItemWidth(-1);
+            changed|=ImGui::SliderFloat("##mirror-shadow-radius",&light.mirrorShadowRadius,0.f,1.f,"%.2f");
+            const int budgets[]={1,4,8,16,32};int budget=0;for(int i=0;i<5;++i)if(light.mirrorShadowSamples>=budgets[i])budget=i;
+            ImGui::SetNextItemWidth(-1);
+            if(ImGui::Combo("##mirror-shadow-samples",&budget,"1 shadow ray (hard)\0 4 shadow rays\0 8 shadow rays\0 16 shadow rays\0 32 shadow rays\0")){light.mirrorShadowSamples=budgets[budget];changed=true;}
+            ImGui::EndDisabled();
+            if(state.scene==0 || state.scene==4)changed|=ImGui::Checkbox("Mirror shadow visibility",&light.mirrorShadowPreview);
+            ImGui::TextWrapped("Mirror radius samples a disk around the point light. More rays resolve finer penumbrae and increase GPU work. Preview: black blocked, white visible, gray partial; 0.5 also marks a miss/bounce limit.");
+        }
+        changed|=ImGui::Checkbox("Environment fill",&light.environment);
+        if(changed)context.SetLightControls(light);
+        if(ImGui::Button("Reset light",{-1,0}))context.ResetLightControls();
+        ImGui::TextWrapped("Disable Auto orbit and move XYZ to change illumination. PCSS controls main-view shadows; Mirror soft shadows controls reflected visibility independently.");
     }
     if(asBefore.available && ImGui::CollapsingHeader("Acceleration structures",(state.scene==0 || state.scene==4)?ImGuiTreeNodeFlags_DefaultOpen:0)){
         ImGui::Text("Layout: %s BLAS",asBefore.split?"static / dynamic split":"combined");

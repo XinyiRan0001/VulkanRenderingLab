@@ -3779,7 +3779,8 @@ void VulkanContext::UpdateUniformBuffer()
 
         m_MaterialView
     );
-    ubo.lightingSettings = glm::vec4(m_EnvironmentRotation, float(m_LightingView), m_ScenePrepass && m_ScenePrepass->Mode()==7 ? 1.f:0.f, 0.0f);
+    ubo.lightingSettings = glm::vec4(m_EnvironmentRotation, float(m_LightingView), m_ScenePrepass && m_ScenePrepass->Mode()==7 ? 1.f:0.f, m_ShadowSoftness);
+    ubo.rayShadowSettings=glm::vec4(m_MirrorSoftShadows?m_MirrorShadowRadius:0.f,m_MirrorSoftShadows?float(m_MirrorShadowSamples):1.f,m_MirrorShadowPreview?1.f:0.f,0.f);
 
     // =========================================================
     // Orbiting / manually controlled light
@@ -3851,7 +3852,7 @@ void VulkanContext::UpdateUniformBuffer()
             0.82f,
             0.68f,
             m_PointLightEnabled
-            ? 7.0f
+            ? m_PointLightIntensity
             : 0.0f
         );
 
@@ -3876,11 +3877,16 @@ void VulkanContext::UpdateUniformBuffer()
         ? pointLightPosition
         : fixedLightPosition;
 
+    // A light directly overhead must not make lookAt's up vector collinear
+    // with its viewing direction. Also handle a target-coincident light.
+    glm::vec3 shadowDirection=shadowTarget-shadowLightPosition;
+    if(glm::length(shadowDirection)<.001f)shadowDirection={0,-1,0};
+    const auto lightUp=std::abs(glm::dot(glm::normalize(shadowDirection),glm::vec3(0,1,0)))>.99f?glm::vec3(0,0,1):glm::vec3(0,1,0);
     glm::mat4 lightView =
         glm::lookAt(
             shadowLightPosition,
-            shadowTarget,
-            glm::vec3(0.0f, 1.0f, 0.0f)
+            shadowLightPosition+shadowDirection,
+            lightUp
         );
 
     glm::mat4 lightProjection =
@@ -4175,6 +4181,12 @@ std::function<void(VulkanContext&)> VulkanContext::SaveRuntimeState() const {
         std::make_pair(&VulkanContext::m_EnableEnvironmentLighting,m_EnableEnvironmentLighting),
         std::make_pair(&VulkanContext::m_Exposure,m_Exposure),
         std::make_pair(&VulkanContext::m_PointLightAngle,m_PointLightAngle),
+        std::make_pair(&VulkanContext::m_PointLightIntensity,m_PointLightIntensity),
+        std::make_pair(&VulkanContext::m_ShadowSoftness,m_ShadowSoftness),
+        std::make_pair(&VulkanContext::m_MirrorSoftShadows,m_MirrorSoftShadows),
+        std::make_pair(&VulkanContext::m_MirrorShadowPreview,m_MirrorShadowPreview),
+        std::make_pair(&VulkanContext::m_MirrorShadowRadius,m_MirrorShadowRadius),
+        std::make_pair(&VulkanContext::m_MirrorShadowSamples,m_MirrorShadowSamples),
         std::make_pair(&VulkanContext::m_ManualPointLightPosition,m_ManualPointLightPosition),
         std::make_pair(&VulkanContext::m_ManualPointLightControl,m_ManualPointLightControl));
     const auto ao=m_ScenePrepass->AoSettings();
@@ -4567,6 +4579,31 @@ VulkanContext::RayAsReport VulkanContext::GetRayAsReport() const
     r.timingValid=m_Renderer->HasTiming() && r.updates && op.updates && op.revision==r.revision && op.rebuild==r.rebuild && op.split==r.split;
     if(r.timingValid){r.blasMs=t.blasUpdateMs;r.tlasMs=t.tlasUpdateMs;r.totalMs=t.totalGpuMs;}
     return r;
+}
+
+VulkanContext::LightControls VulkanContext::GetLightControls() const
+{
+    LightControls c;c.enabled=m_PointLightEnabled;c.orbit=m_PointLightAnimationEnabled && !m_ManualPointLightControl;
+    c.environment=m_EnableEnvironmentLighting;c.position=m_ManualPointLightPosition;
+    c.intensity=m_PointLightIntensity;c.softness=m_ShadowSoftness;
+    c.mirrorSoftShadows=m_MirrorSoftShadows;c.mirrorShadowPreview=m_MirrorShadowPreview;
+    c.mirrorShadowRadius=m_MirrorShadowRadius;c.mirrorShadowSamples=m_MirrorShadowSamples;return c;
+}
+void VulkanContext::SetLightControls(const LightControls& c)
+{
+    if(!std::isfinite(c.position.x) || !std::isfinite(c.position.y) || !std::isfinite(c.position.z) || !std::isfinite(c.intensity) || !std::isfinite(c.softness) || !std::isfinite(c.mirrorShadowRadius))
+        throw std::runtime_error("Nonfinite light controls");
+    m_PointLightEnabled=c.enabled;m_EnableEnvironmentLighting=c.environment;
+    m_PointLightAnimationEnabled=c.orbit;m_ManualPointLightControl=!c.orbit;
+    m_ManualPointLightPosition=glm::clamp(c.position,glm::vec3(-6,.2f,-6),glm::vec3(6,7,6));
+    m_PointLightIntensity=glm::clamp(c.intensity,0.f,30.f);m_ShadowSoftness=glm::clamp(c.softness,1.f,32.f);
+    m_MirrorSoftShadows=c.mirrorSoftShadows;m_MirrorShadowPreview=c.mirrorShadowPreview;
+    m_MirrorShadowRadius=glm::clamp(c.mirrorShadowRadius,0.f,1.f);m_MirrorShadowSamples=std::clamp(c.mirrorShadowSamples,1,32);
+}
+void VulkanContext::ResetLightControls()
+{
+    LightControls defaults;defaults.orbit=false;
+    m_PointLightAngle=0;SetLightControls(defaults);
 }
 
 void VulkanContext::StartRayTiming(const std::string& path, int warmup, int samples)

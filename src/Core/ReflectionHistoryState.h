@@ -9,7 +9,7 @@
 // only after submission; preparing an unsubmitted frame cannot create history.
 class ReflectionHistoryState {
 public:
-    using Snapshot=std::array<float,96>;
+    using Snapshot=std::array<float,100>;
     struct Frame {bool enabled=false,reset=true;uint32_t previous=0,phase=0;};
     void SetEnabled(bool enabled){
         if(m_Enabled!=enabled){m_Enabled=enabled;Invalidate();m_Phase=0;}

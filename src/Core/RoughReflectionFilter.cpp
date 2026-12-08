@@ -160,6 +160,7 @@ void RoughReflectionFilter::Update(const UniformBufferObject& ubo,glm::vec4 pose
         for(int column=0;column<4;++column)append(matrix[column]);
     append(glm::vec4(ubo.shadowSettings));append(ubo.pointLight.position);append(ubo.pointLight.color);
     append(m_Reprojection?glm::vec4(0):ubo.cameraPosition);append(ubo.lightingSettings);
+    append(ubo.rayShadowSettings);
     if(m_Reprojection)pose.y=0;
     append(pose);
     append(glm::vec4(float(m_Samples),m_Furnace?1.f:0.f,m_HitGuidance?1.f:0.f,m_History.Enabled()?1.f:0.f));

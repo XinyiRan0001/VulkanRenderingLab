@@ -147,6 +147,17 @@ public:
         double blasMs=0,tlasMs=0,totalMs=0;
     };
     RayAsReport GetRayAsReport() const;
+    struct LightControls {
+        bool enabled=true,orbit=true,environment=true;
+        glm::vec3 position{2.8f,2.5f,0};
+        float intensity=7.f,softness=18.f;
+        bool mirrorSoftShadows=false,mirrorShadowPreview=false;
+        float mirrorShadowRadius=.25f;
+        int mirrorShadowSamples=8;
+    };
+    LightControls GetLightControls() const;
+    void SetLightControls(const LightControls&);
+    void ResetLightControls();
     void ConfigureFixedRayPose(bool reuseUpdates);
     void StartRayTiming(const std::string& path, int warmup, int samples);
     bool AoTimingActive() const { return m_AoTimingActive; }
@@ -326,6 +337,10 @@ private:
 
 
     float m_PointLightAngle = 0.0f;
+    float m_PointLightIntensity=7.f,m_ShadowSoftness=18.f;
+    bool m_MirrorSoftShadows=false,m_MirrorShadowPreview=false;
+    float m_MirrorShadowRadius=.25f;
+    int m_MirrorShadowSamples=8;
     double m_LastLightUpdateTime = 0.0;
     
     glm::vec3 m_ManualPointLightPosition{
