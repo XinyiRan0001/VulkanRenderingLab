@@ -2,6 +2,7 @@
 #include "Buffer.h"
 #include "MeshData.h"
 #include "TextureImage.h"
+#include "../Rendering/MirrorStyleConfig.h"
 #include <functional>
 #include <memory>
 class RayQueryReflections
@@ -11,8 +12,10 @@ class RayQueryReflections
     ~RayQueryReflections();
     // Vertices outside the supplied dynamic prefix must remain immutable.
     // Omitting the range keeps the full deformed mesh in the gather work list.
-    void Build(const MeshData &, bool verify, const Buffer *deformed = nullptr, uint32_t dynamicVertexCount = UINT32_MAX, bool splitBlas = false, bool deviceLocalTriangles = false);
+    void Build(const MeshData &, bool verify, const Buffer *deformed = nullptr, uint32_t dynamicVertexCount = UINT32_MAX, bool splitBlas = false, bool deviceLocalTriangles = false, uint32_t previousPositionOffset = 0);
     void Update();
+    const MirrorStyles::Library& MirrorPresets() const {return m_MirrorPresets;}
+    void SetMirrorPresets(const MirrorStyles::Library& presets);
     void SetFilterImages(VkImageView raw,VkImageView filtered,VkSampler sampler);
     void SetPresentation(int mode){m_Presentation=mode;}
     void SetFiltered(bool value) { m_Filtered=value; }
@@ -73,13 +76,16 @@ class RayQueryReflections
     struct Triangle
     {
         glm::vec4 a, b, c, na, nb, nc, color, properties, uv01, uv2;
+        // Same topology and vertex order, evaluated at the preceding submitted pose.
+        glm::vec4 previousA, previousB, previousC;
     };
     struct CheckRay
     {
         glm::vec4 origin, direction, result;
         glm::uvec4 hit;
     };
-    static_assert(sizeof(Triangle) == 160 && sizeof(CheckRay) == 64, "Ray Query std430 layout mismatch");
+    static_assert(sizeof(Triangle) == 208 && sizeof(CheckRay) == 64, "Ray Query std430 layout mismatch");
+    uint32_t m_PreviousPositionOffset = 0; // float offset in the skinning output, zero means unavailable
     const PhysicalDevice &m_Physical;
     const LogicalDevice &m_Device;
     VkDescriptorSetLayout m_Layout = VK_NULL_HANDLE;
@@ -111,6 +117,8 @@ class RayQueryReflections
     VkAccelerationStructureGeometryKHR Instances() const;
     bool Accept(const Triangle &, glm::vec2 bary) const;
     bool m_Enabled = true, m_Stylized = true;
+    MirrorStyles::Library m_MirrorPresets=MirrorStyles::Defaults();
+    static constexpr size_t SettingsBytes=(2+MirrorStyles::Capacity*5)*sizeof(glm::vec4);
     int m_Debug = 0,m_Presentation=0;
     PFN_vkCreateAccelerationStructureKHR m_Create = nullptr;
     PFN_vkDestroyAccelerationStructureKHR m_Destroy = nullptr;

@@ -16,6 +16,7 @@ layout(binding=8,rgba32f) uniform writeonly image2D geometryImage;
 layout(binding=9,rgba32f) uniform writeonly image2D statusImage;
 layout(binding=10) uniform sampler2D hitPositionTexture;
 layout(binding=11) uniform sampler2D previousHitPositionTexture;
+layout(binding=12) uniform sampler2D expectedHitPositionTexture;
 int rigidTap(ivec2 p,vec3 receiver,vec4 surface,vec3 normal,float roughness,float receiverTolerance,float hitTolerance,
              out vec4 color,out vec4 oldGeometry){
     color=texelFetch(historyTexture,p,0);
@@ -24,7 +25,7 @@ int rigidTap(ivec2 p,vec3 receiver,vec4 surface,vec3 normal,float roughness,floa
     if(abs(abs(color.a)-roughness)>=.001)return 6;
     vec4 oldHit=texelFetch(previousHitGuide,p,0),oldSurface=texelFetch(previousHitPositionTexture,p,0);
     if(oldSurface.w!=surface.w || dot(normal,oldHit.xyz)<=.95 ||
-       distance(surface.xyz-camera.hitMotion.xyz,oldSurface.xyz)>=hitTolerance)return 7;
+       distance(surface.xyz,oldSurface.xyz)>=hitTolerance)return 7;
     return 8;
 }
 void main(){
@@ -57,10 +58,11 @@ void main(){
         vec4 clip=camera.previousViewProjection*vec4(geometry.xyz,1);
         vec3 expectedReceiver=geometry.xyz;
         vec4 surface=texelFetch(hitPositionTexture,pixel,0);
+        vec4 expectedSurface=vec4(camera.hitMotion.w>1.5?texelFetch(expectedHitPositionTexture,pixel,0).xyz:surface.xyz-camera.hitMotion.xyz,surface.w);
         bool projected=true;
         if(camera.hitMotion.w>.5 && surface.w>=2){
             hitPath=1;
-            vec3 previousHit=surface.xyz-camera.hitMotion.xyz;
+            vec3 previousHit=expectedSurface.xyz;
             vec3 virtualHit=vec3(previousHit.x,-previousHit.y,previousHit.z);
             vec3 direction=virtualHit-camera.previousCamera.xyz;
             projected=previousHit.y>0 && camera.previousCamera.y>0 && abs(direction.y)>1e-6;
@@ -85,7 +87,7 @@ void main(){
             if(hitPath>0){
                 vec4 oldSurface=texelFetch(previousHitPositionTexture,p,0);
                 sameHit=oldSurface.w==surface.w && dot(hit.xyz,oldHit.xyz)>.95 &&
-                    distance(surface.xyz-camera.hitMotion.xyz,oldSurface.xyz)<.03+.005*length(geometry.xyz-camera.inverseView[3].xyz);
+                    distance(expectedSurface.xyz,oldSurface.xyz)<.03+.005*length(geometry.xyz-camera.inverseView[3].xyz);
             }
             status=oldGeometry.w<=0 || distance(expectedReceiver,oldGeometry.xyz)>=tolerance?5:
                 abs(abs(previous.a)-abs(current.a))>=.001?6:!sameHit?7:8;
@@ -100,7 +102,7 @@ void main(){
                     float weight=(x!=0?fraction.x:1-fraction.x)*(y!=0?fraction.y:1-fraction.y);
                     if(weight<=0 || any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,camera.size.xy)))continue;
                     vec4 color,oldReceiver;
-                    int reason=rigidTap(q,expectedReceiver,surface,hit.xyz,abs(current.a),tolerance,hitTolerance,color,oldReceiver);
+                    int reason=rigidTap(q,expectedReceiver,expectedSurface,hit.xyz,abs(current.a),tolerance,hitTolerance,color,oldReceiver);
                     if(reason!=8)continue;
                     sum+=weight*color.rgb;ageSum+=weight*oldReceiver.w;weightSum+=weight;
                 }

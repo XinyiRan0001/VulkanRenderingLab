@@ -3,6 +3,7 @@
 #include "../Core/CommandManager.h"
 #include <memory>
 #include <vector>
+#include <string>
 
 class VulkanContext;
 class PhysicalDevice;
@@ -40,5 +41,6 @@ private:
     int m_HistoryOffset = 0;
     double m_MeanTotal = 0;
     uint64_t m_AsRevision = 0;
+    std::string m_MirrorStatus;
     void Release();
 };

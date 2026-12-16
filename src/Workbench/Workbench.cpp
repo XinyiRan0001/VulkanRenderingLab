@@ -189,7 +189,33 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
     Panel("Inspector", {w-right,top}, {right,h-top});
     const auto asBefore=context.GetRayAsReport();
     Label("RENDER SETTINGS"); ImGui::TextWrapped("%s",SceneName(state.scene)); ImGui::Separator();
-    if (ImGui::CollapsingHeader("Lighting & shadows", (state.scene==2 || state.scene==3 || state.scene>=4)?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+    if((state.scene==0 || state.scene==4) && ImGui::CollapsingHeader("Mirror style tool",ImGuiTreeNodeFlags_DefaultOpen)){
+            if (ImGui::Checkbox("Mirror-specific styles",&state.styles)) context.SetMirrorStyles(state.styles);
+            auto presets=context.GetMirrorPresets();
+            if(presets.size()==2){
+                ImGui::TextUnformatted("Receiver profile");
+                state.selectedMirror=std::clamp(state.selectedMirror,0,1);ImGui::SetNextItemWidth(-1);
+                ImGui::Combo("##mirror-selection",&state.selectedMirror,"Floor mirror\0Wall mirror\0");
+                auto& preset=*std::find_if(presets.begin(),presets.end(),[&](const auto& p){return p.id==(state.selectedMirror==0?"floor":"wall");});
+                ImGui::SetNextItemWidth(-1);bool edited=ImGui::Combo("##mirror-style",&preset.style,"PBR\0Toon\0Cool / warm\0");
+                ImGui::BeginDisabled(preset.style==0);
+                ImGui::SetNextItemWidth(-1);edited|=ImGui::SliderFloat("##mirror-strength",&preset.strength,0.f,1.f,"Style strength %.2f");
+                const auto flags=ImGuiColorEditFlags_Float|ImGuiColorEditFlags_HDR;
+                if(preset.style==1){edited|=ImGui::ColorEdit3("Shadow tint",preset.shadow.data(),flags);edited|=ImGui::ColorEdit3("Lit tint",preset.lit.data(),flags);}
+                if(preset.style==2){edited|=ImGui::ColorEdit3("Cool color",preset.cool.data(),flags);edited|=ImGui::ColorEdit3("Warm color",preset.warm.data(),flags);}
+                ImGui::EndDisabled();
+                if(edited){try{context.SetMirrorPresets(presets);m_MirrorStatus="Applied to selected mirror";}catch(const std::exception& e){m_MirrorStatus=e.what();}}
+                if(ImGui::Button("Reset selected mirror",{-1,0})){
+                    const auto defaults=MirrorStyles::Defaults();preset=defaults[state.selectedMirror];context.SetMirrorPresets(presets);m_MirrorStatus="Selected mirror reset";
+                }
+                ImGui::SetNextItemWidth(-1);ImGui::InputText("##mirror-preset-path",state.mirrorPresetPath,sizeof(state.mirrorPresetPath));
+                if(ImGui::Button("Save styles")){try{context.SaveMirrorPresets(state.mirrorPresetPath);m_MirrorStatus="Saved mirror styles";}catch(const std::exception& e){m_MirrorStatus=e.what();}}
+                ImGui::SameLine();if(ImGui::Button("Load styles")){try{context.LoadMirrorPresets(state.mirrorPresetPath);m_MirrorStatus="Loaded mirror styles";}catch(const std::exception& e){m_MirrorStatus=e.what();}}
+                if(!m_MirrorStatus.empty())ImGui::TextWrapped("%s",m_MirrorStatus.c_str());
+                ImGui::TextWrapped(state.styles?"Edits affect this receiver and its nested reflections. HDR palette values: 0..4. Save includes both mirrors.":"Master styles are disabled. Enable Mirror-specific styles to preview these settings.");
+            }
+    }
+    if (ImGui::CollapsingHeader("Lighting & shadows")) {
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##shadows", &state.shadow, "No shadows\0Hard shadows\0PCF shadows\0PCSS shadows\0"))
             context.SetWorkbenchShadow(state.shadow);
@@ -248,8 +274,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
         if (state.scene!=3 && ImGui::Checkbox("Reflections",&state.reflections)) context.SetRayReflections(state.reflections);
         if(state.scene==3)DrawReflectionLab(context,state);
         else if (state.scene==0 || state.scene==4) {
-            if (ImGui::Checkbox("Mirror-specific styles",&state.styles)) context.SetMirrorStyles(state.styles);
-            ImGui::TextWrapped("Turn styles off to compare with PBR mirror shading.");
+            ImGui::TextWrapped("Edit per-mirror styles in the Mirror style tool above.");
         } else {
             Label("FIXED-POSE COMPARISONS");
             const float buttonWidth=(ImGui::GetContentRegionAvail().x-ImGui::GetStyle().ItemSpacing.x)*.5f;
@@ -271,7 +296,7 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
             ImGui::TextWrapped("Raw selects the source image. Spatial and temporal/history passes still execute.");
             ImGui::Separator();
             ImGui::SetNextItemWidth(-1);
-            if(ImGui::Combo("##reflection-display",&state.reflectionDisplay,"Shaded result\0History length\0History rejection\0Raw | Spatial | Temporal\0")){
+            if(ImGui::Combo("##reflection-display",&state.reflectionDisplay,"Shaded result\0History length\0History rejection\0Raw | Spatial | Temporal\0Sample count\0Sampling variance\0Reflected hit classes\0History weight\0Disocclusion candidates\0Reconstruction variance\0Variance source\0")){
                 state.view=0;context.ConfigurePrepass(state.ao?7:0,10.f);
                 context.SetReflectionDisplay(state.reflectionDisplay);
             }
@@ -284,7 +309,48 @@ void Workbench::Build(VulkanContext& context, const CommandManager::GpuTimingRes
                 context.SetReflectionReprojection(true);
                 context.SetReflectionTemporal(state.reflectionTemporal);
             }
-            ImGui::TextWrapped("History feeds the filtered output. Unlock animation to inspect motion; reflected-hit changes reject old samples.");
+            bool trackSkinnedHit=context.GetRoughReflectionReport().hitReprojection;
+            if(ImGui::Checkbox("Track reflected character motion",&trackSkinnedHit)) context.SetReflectionHitReprojection(trackSkinnedHit);
+            bool boundaryFilter=context.GetRoughReflectionReport().boundaryFilter;
+            if(ImGui::Checkbox("Protect reflection boundaries",&boundaryFilter)) context.SetReflectionBoundaryFilter(boundaryFilter);
+            ImGui::SeparatorText("Variance-guided reconstruction");
+            if(ImGui::Button("Preview variance filter")){
+                SetRoughComparisonPose(context,state,false);
+                state.view=0;context.ConfigurePrepass(state.ao?7:0,10.f);
+                state.reflectionTemporal=true;state.reflectionSamples=1;state.denoising=true;state.reflections=true;
+                context.SetRayReflections(true);context.SetReflectionDenoise(true);context.ConfigureReflectionSampling(1);
+                context.SetReflectionReprojection(true);context.SetReflectionTemporal(true);context.SetReflectionHitReprojection(true);
+                context.SetReflectionBoundaryFilter(false);context.ConfigureReflectionVariance(true);context.SetReflectionDisplay(0);
+                auto light=context.GetLightControls();light.orbit=false;context.SetLightControls(light);
+            }
+            auto variance=context.GetRoughReflectionReport();
+            ImGui::Text("History: %u frames",variance.historyFrames);
+            ImGui::TextWrapped("History state: %s",variance.historyStatus);
+            bool varianceEnabled=variance.varianceFilter;
+            bool noiseAware=variance.varianceNoiseAware;
+            float varianceStrength=variance.varianceStrength,varianceFloor=variance.varianceFloor;
+            bool varianceChanged=ImGui::Checkbox("Variance-guided filter",&varianceEnabled);
+            varianceChanged=ImGui::Checkbox("Noise-aware edge weights",&noiseAware) || varianceChanged;
+            ImGui::TextUnformatted("Smoothing strength");ImGui::SetNextItemWidth(-1);
+            varianceChanged=ImGui::SliderFloat("##variance-strength",&varianceStrength,.5f,12.f,"%.1f") || varianceChanged;
+            ImGui::TextUnformatted("Variance floor");ImGui::SetNextItemWidth(-1);
+            varianceChanged=ImGui::SliderFloat("##variance-floor",&varianceFloor,.000001f,.01f,"%.6f",ImGuiSliderFlags_Logarithmic) || varianceChanged;
+            if(varianceChanged){
+                context.ConfigureReflectionVariance(varianceEnabled,varianceStrength,varianceFloor,noiseAware);
+                if(varianceEnabled){state.denoising=true;context.SetReflectionDenoise(true);}
+            }
+            const auto showReconstructionView=[&](int mode){state.view=0;context.ConfigurePrepass(state.ao?7:0,10.f);context.SetReflectionDisplay(mode);};
+            if(ImGui::Button("Show reconstruction variance"))showReconstructionView(9);
+            if(ImGui::Button("Show variance source"))showReconstructionView(10);
+            if(ImGui::Button("Show shaded result"))showReconstructionView(0);
+            ImGui::TextWrapped("Preview fixes the light, keeps animation live and uses 1 spp. Higher strength allows more smoothing. Switching the filter resets statistics; sliders preserve history. Experimental: quality can regress.");
+            ImGui::TextWrapped("Noise-aware: tolerate sampling noise before preserving luminance edges; young history falls back toward the fixed filter. Uncheck to compare the first variance filter without restarting history.");
+            if(state.reflectionDisplay==9)ImGui::TextWrapped("Blue to yellow: relative residual variance proxy, including the configured floor. This is not ground-truth error.");
+            if(state.reflectionDisplay==10)ImGui::TextWrapped("Blue: young/bootstrap statistics (under four samples). Green: temporal statistics. Gray: no statistics.");
+            if(state.reflectionDisplay==6)ImGui::TextWrapped("Orange: dynamic material. Gray: static geometry. Blue: environment. Black: outside receivers.");
+            if(state.reflectionDisplay==7)ImGui::TextWrapped("Green intensity shows the pre-clipping history blend weight; zero for rejected history. This is a heuristic, not an error estimate.");
+            if(state.reflectionDisplay==8)ImGui::TextWrapped("Orange: receiver/hit discontinuity candidates, including normal changes. This is not an exact disocclusion mask.");
+            ImGui::TextWrapped("Experimental planar hit tracking. Unlock animation and enable motion history to compare. Invalid or newly exposed hits reject history; rough reflection motion remains approximate.");
             if(ImGui::Checkbox("Guided filtering",&state.denoising)) context.SetReflectionDenoise(state.denoising);
             ImGui::TextUnformatted("Reflection samples"); ImGui::SetNextItemWidth(-1);
             if (ImGui::SliderInt("##reflection-samples",&state.reflectionSamples,1,32)) context.ConfigureReflectionSampling(state.reflectionSamples);

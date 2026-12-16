@@ -1,6 +1,6 @@
 # Renderer workbench
 
-The default application is a portfolio-facing rendering workbench. It organizes the renderer around four curated showcases rather than a list of command-line switches. It is a rendering presentation and inspection tool, not a general-purpose scene authoring engine.
+The default application is a portfolio-facing rendering workbench. It organizes the renderer around curated showcases rather than a list of command-line switches. It is a rendering presentation and inspection tool, not a general-purpose scene authoring engine.
 
 ## Start
 
@@ -26,6 +26,10 @@ The inspector on the right exposes shadow mode, AO parameters, resolution, tempo
 **Reset showcase** rebuilds the current preset and restores rendering defaults, camera, animation, the first guide step and profiler history. It is separate from Reset camera, which only restores framing. Selecting another showcase uses the same deferred resource-rebuild path and resets its presentation settings. Switching AO resolution rebuilds renderer resources while preserving current runtime settings. Panels can scroll on smaller windows. Minimum workbench window size is 1000 x 640. The default is 1600 x 900.
 
 ## Manual light and shadow inspection
+
+The **Mirror style tool** appears above these controls in Animated mirrors and
+Character locomotion. It edits each receiver independently and saves/loads both
+profiles. See the [tool guide and portable configuration schema](mirror-style-tool.md).
 
 Expand **Lighting & shadows** in the right inspector. Disable **Auto orbit** to
 move the point light with the X/Y/Z sliders. **Brightness** controls its intensity;
@@ -109,7 +113,7 @@ panel smoke runs and alpha-aware ray validation passed synchronization checks.
 
 ## Suggested interview walkthrough
 
-The [three-minute portfolio route (Chinese)](portfolio-demo.zh-CN.md) gives timed actions, a spoken outline, supported claims and recording preparation. For a longer conversation, use all four pages:
+The [portfolio demonstration route](demo-guide.md) gives timed actions, a spoken outline, supported claims and recording preparation. For a longer conversation, use all four pages:
 
 1. **Animated mirrors:** pause the character, compare mirror styles, then toggle ray-query reflections and AO. Explain how one GPU deformation output feeds raster and acceleration structures, and distinguish stylized shading from physical transport.
 2. **Rough reflections:** compare guided filtering, then one versus eight reflection samples. Explain the noise/detail/cost tradeoff rather than presenting lower quality as a free optimization.
@@ -177,7 +181,7 @@ The UI follows the existing one-frame-in-flight fence. Resource changes wait for
 
 The unified [portfolio acceptance entry](../tools/verify-portfolio.ps1) builds Release, runs CTest and the default-entry/showcase checks, and writes a versioned execution report, logs and screenshots below `build/portfolio-acceptance`. The dated records below describe earlier validation runs and retain their original test counts.
 
-The 2026-12-03 portfolio acceptance passed the Release build, all 21 CTest targets, the ordinary workbench entry and all four showcase verification groups on integration baseline `fa58d1d`. It includes the lab's timing attribution and variance view checks. The [portfolio demonstration guide](portfolio-demo.zh-CN.md) records the presentation route and the scope of this acceptance.
+The 2026-12-03 portfolio acceptance passed the Release build, all 21 CTest targets, the ordinary workbench entry and all four showcase verification groups on integration baseline `fa58d1d`. It includes the lab's timing attribution and variance view checks. The [portfolio demonstration guide](demo-guide.md) records the presentation route and the scope of this acceptance.
 
 ```powershell
 cmake --build build --config Release -j 6
@@ -232,7 +236,7 @@ For a deterministic movement, pause/resume, IK comparison, reset and scene-switc
 
 ### Inspect a walking cycle
 
-The character showcase now starts with the pose-matched source interval **0.416666667–1.875 seconds**, rather than the whole clip. It closes the full-body pose but still has endpoint velocity differences; see the [cycle analysis](walking-cycle-analysis.zh-CN.md). Launch `--workbench-character --walk-loop-preview` to inspect the default in place, or add paired `--walk-loop-start` / `--walk-loop-end` values to compare a custom interval.
+The character showcase now starts with the pose-matched source interval **0.416666667–1.875 seconds**, rather than the whole clip. It closes the full-body pose but still has endpoint velocity differences; see the [cycle analysis](animation/walking-cycle.md). Launch `--workbench-character --walk-loop-preview` to inspect the default in place, or add paired `--walk-loop-start` / `--walk-loop-end` values to compare a custom interval.
 
 In **Character locomotion**, leave **Authored walking** enabled and expand **Loop inspection**. **Loop in/out** select source-clip times in seconds, with a minimum 0.02-second interval. The selection also limits distance-driven walking after leaving preview. **Full clip** restores the original range.
 

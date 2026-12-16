@@ -38,6 +38,8 @@ struct WorkbenchState {
     double labTime=0;
     uint32_t labRevision=1;
     bool help = false, visibilityInspector = false, roughPoseLocked = false;
+    int selectedMirror=0;
+    char mirrorPresetPath[256]="build/mirror-styles.vrlmirrors";
     int inspectorGroup = 0, inspectorInstance = -1, inspectorMip = 0;
 };
 constexpr int ShowcaseCount = 6;

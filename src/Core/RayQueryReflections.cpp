@@ -67,7 +67,7 @@ RayQueryReflections::RayQueryReflections(const PhysicalDevice &physical, const L
         allocation.descriptorSetCount = 1;
         allocation.pSetLayouts = &m_Layout;
         Check(vkAllocateDescriptorSets(d, &allocation, &m_Set));
-        m_Settings = std::make_unique<Buffer>(physical, device, 32, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+        m_Settings = std::make_unique<Buffer>(physical, device, SettingsBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
                                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         Update();
@@ -102,8 +102,22 @@ void RayQueryReflections::Release()
 }
 void RayQueryReflections::Update()
 {
-    glm::vec4 settings[2]={{m_Enabled ? (m_Stylized ? 2.f : 1.f) : 0.f, float(m_Debug), .002f, 100.f},{m_HasFilter?1.f:0.f,m_Filtered?1.f:0.f,m_SplitBlas?1.f:0.f,float(m_Presentation)}};
+    std::array<glm::vec4,2+MirrorStyles::Capacity*5> settings{};
+    settings.fill(glm::vec4(0));
+    static_assert(sizeof(settings)==SettingsBytes,"Mirror settings std140 packet size mismatch");
+    settings[0]={m_Enabled ? (m_Stylized ? 2.f : 1.f) : 0.f, float(m_Debug), .002f, 100.f};
+    settings[1]={m_HasFilter?1.f:0.f,m_Filtered?1.f:0.f,m_SplitBlas?1.f:0.f,float(m_Presentation)};
+    for(const auto& p:m_MirrorPresets){const int slot=p.id=="floor"?0:1;const size_t base=2+size_t(slot)*5;
+        settings[base]={float(p.style),p.strength,1,0};
+        const std::array<float,3>* colors[]={&p.cool,&p.warm,&p.shadow,&p.lit};
+        for(int i=0;i<4;++i)settings[base+1+i]={(*colors[i])[0],(*colors[i])[1],(*colors[i])[2],0};}
     m_Settings->UploadData(&settings, sizeof(settings));
+}
+void RayQueryReflections::SetMirrorPresets(const MirrorStyles::Library& presets){
+    MirrorStyles::Validate(presets);bool floor=false,wall=false;
+    for(const auto& p:presets){if(p.id=="floor")floor=true;else if(p.id=="wall")wall=true;else throw std::runtime_error("Unknown receiver ID for this scene");}
+    if(presets.size()!=2 || !floor || !wall)throw std::runtime_error("Scene requires floor and wall mirror presets");
+    m_MirrorPresets=presets;
 }
 void RayQueryReflections::Submit(const std::function<void(VkCommandBuffer)> &record)
 {
@@ -140,11 +154,15 @@ void RayQueryReflections::Submit(const std::function<void(VkCommandBuffer)> &rec
         throw;
     }
 }
-void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer *deformed, uint32_t dynamicVertexCount, bool splitBlas, bool deviceLocalTriangles)
+void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer *deformed, uint32_t dynamicVertexCount, bool splitBlas, bool deviceLocalTriangles, uint32_t previousPositionOffset)
 {
     if (m_Blas)
         throw std::runtime_error("Static ray scene already built");
     m_Dynamic = deformed != nullptr;
+    m_PreviousPositionOffset = previousPositionOffset;
+    if (previousPositionOffset && (!deformed ||
+        VkDeviceSize(previousPositionOffset)*sizeof(float) + mesh.vertices.size()*sizeof(glm::vec4) > deformed->GetSize()))
+        throw std::runtime_error("Previous ray positions exceed the skinning output buffer");
     m_DeviceLocalTriangles = deviceLocalTriangles;
     m_Verify = verify;
     if (dynamicVertexCount == UINT32_MAX) dynamicVertexCount = uint32_t(mesh.vertices.size());
@@ -153,6 +171,7 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
     for (const auto &sub : mesh.subMeshes)
     {
         const auto &material = mesh.materials.at(sub.materialId);
+        if(material.reflectionProfile< -1 || material.reflectionProfile>=int(MirrorStyles::Capacity))throw std::runtime_error("Invalid mirror profile slot");
         m_HasAlpha|=material.blend;
         if (material.hasDiffuseTexture && material.textures[0] != 0)
             throw std::runtime_error("Ray Query currently supports one shared base-color atlas");
@@ -177,12 +196,13 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
                     *n[k] = glm::vec4(glm::normalize(normalTransform * glm::make_vec3(v.normal)), 0);
                 }
                 const auto cross = glm::cross(glm::vec3(tri.b - tri.a), glm::vec3(tri.c - tri.a));
+                tri.previousA = tri.a; tri.previousB = tri.b; tri.previousC = tri.c;
                 if (!m_Dynamic && glm::dot(cross, cross) < 1e-15f)
                     continue;
                 tri.color = {material.diffuseColor[0], material.diffuseColor[1], material.diffuseColor[2],
                              material.alpha};
                 tri.properties = {material.metallic, material.roughness, material.rayMirror ? float(1 + material.reflectionStyle) : 0.f,
-                                  float((material.hasDiffuseTexture ? 1 : 0) | (material.blend ? 2 : 0))};
+                                  float((material.hasDiffuseTexture ? 1 : 0) | (material.blend ? 2 : 0) | ((material.reflectionProfile+1)<<8))};
                 const auto &va = mesh.vertices[mesh.indices[index]];
                 const auto &vb = mesh.vertices[mesh.indices[index + 1]];
                 const auto &vc = mesh.vertices[mesh.indices[index + 2]];
@@ -241,7 +261,7 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
     std::vector<uint32_t> indices;
     for (const auto& entry : (m_SplitBlas ? gatherMap : m_Map))
         for (uint32_t corner = 0; corner < 3; ++corner)
-            indices.push_back(entry.w * 10 + corner);
+            indices.push_back(entry.w * uint32_t(sizeof(Triangle)/sizeof(glm::vec4)) + corner);
     m_Indices = std::make_unique<Buffer>(m_Physical, m_Device, indices.size() * sizeof(uint32_t),
         VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, host);
     m_Indices->UploadData(indices.data(), m_Indices->GetSize());
@@ -338,7 +358,7 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
     as.accelerationStructureCount = 1;
     as.pAccelerationStructures = &m_Tlas;
     VkDescriptorBufferInfo buffers[] = {{m_Triangles->GetHandle(), 0, m_Triangles->GetSize()},
-                                        {m_Settings->GetHandle(), 0, 32},
+                                        {m_Settings->GetHandle(), 0, SettingsBytes},
                                         {m_Checks->GetHandle(), 0, m_Checks->GetSize()}};
     VkWriteDescriptorSet writes[4]{};
     for (int i = 0; i < 4; ++i)
@@ -385,7 +405,7 @@ void RayQueryReflections::Build(const MeshData &mesh, bool verify, const Buffer 
     m_HasFilter=false;
     if (m_Dynamic)
     {
-        VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, 4};
+        VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, 8};
         VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layout.setLayoutCount = 1;
         layout.pSetLayouts = &m_Layout;
@@ -428,7 +448,7 @@ VkAccelerationStructureGeometryKHR RayQueryReflections::Geometry(uint32_t firstT
     t.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
     t.vertexData.deviceAddress = m_Triangles->Address();
     t.vertexStride = 16;
-    t.maxVertex = uint32_t((m_Data.size() - 1) * 10 + 2);
+    t.maxVertex = uint32_t((m_Data.size() - 1) * (sizeof(Triangle)/sizeof(glm::vec4)) + 2);
     t.indexType = VK_INDEX_TYPE_UINT32;
     t.indexData.deviceAddress = m_Indices->Address() + VkDeviceSize(firstTriangle) * 3 * sizeof(uint32_t);
     return geometry;
@@ -457,7 +477,8 @@ void RayQueryReflections::RecordUpdates(VkCommandBuffer cmd, VkQueryPool timingP
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_Gather);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_GatherLayout, 0, 1, &m_Set, 0, nullptr);
     uint32_t count = GatherCount();
-    vkCmdPushConstants(cmd, m_GatherLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 4, &count);
+    const uint32_t gatherSettings[] = {count, m_PreviousPositionOffset};
+    vkCmdPushConstants(cmd, m_GatherLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(gatherSettings), gatherSettings);
     if (count) vkCmdDispatch(cmd, (count + 63) / 64, 1, 1);
     barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_SHADER_READ_BIT;
@@ -532,12 +553,13 @@ void RayQueryReflections::ReadCompleted(const std::vector<float> *vertices)
     }
     if (!vertices || vertices->empty())
         throw std::runtime_error("Dynamic ray verification needs completed skinned vertices");
-    float error = 0;
+    float error = 0, previousError = 0, maximumMotion = 0;
     uint64_t positionHash = 14695981039346656037ull;
     for (size_t i = 0; i < m_Data.size(); ++i)
     {
         const auto &t = m_Data[i];
         const glm::vec4 positions[] = {t.a, t.b, t.c}, normals[] = {t.na, t.nb, t.nc};
+        const glm::vec4 previousPositions[] = {t.previousA, t.previousB, t.previousC};
         for (int k = 0; k < 3; ++k)
         {
             size_t base = size_t(m_Map[i][k]) * 15;
@@ -551,6 +573,14 @@ void RayQueryReflections::ReadCompleted(const std::vector<float> *vertices)
                 if (!std::isfinite(a) || !std::isfinite(b) || a > .0003f || b > .002f)
                     throw std::runtime_error("Ray geometry differs from raster skinned vertices");
                 error = std::max(error, a);
+                if (m_PreviousPositionOffset) {
+                    const size_t previousBase = m_PreviousPositionOffset + size_t(m_Map[i][k])*4;
+                    const float delta = std::abs(previousPositions[k][axis] - vertices->at(previousBase + axis));
+                    if (!std::isfinite(delta) || delta > .0003f)
+                        throw std::runtime_error("Previous ray geometry differs from submitted skinning history");
+                    previousError = std::max(previousError, delta);
+                    maximumMotion = std::max(maximumMotion, std::abs(previousPositions[k][axis]-positions[k][axis]));
+                }
             }
         }
     }
@@ -558,6 +588,9 @@ void RayQueryReflections::ReadCompleted(const std::vector<float> *vertices)
               << " normals=OK " << (m_RebuildBlas ? "rebuild=BLAS update=TLAS" : "refit=BLAS+TLAS")
               << " blasOperation=" << (m_RebuildBlas ? "rebuild" : "refit") << " tlasOperation=update\n";
     std::cout << "[Ray Geometry Motion] positionHash=" << positionHash << '\n';
+    if(m_PreviousPositionOffset)
+        std::cout << "[Ray Previous Geometry Verify] triangles=" << m_Data.size()
+                  << " previous_position_error=" << previousError << " max_vertex_motion=" << maximumMotion << '\n';
     Verify();
 }
 bool RayQueryReflections::Accept(const Triangle &t, glm::vec2 bary) const

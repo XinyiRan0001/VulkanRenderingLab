@@ -584,7 +584,7 @@ void CommandManager::RecordCommandBuffers()
                 if(material.doubleSided)materialPushConstants.flags.y|=16;
                 if(material.blend)materialPushConstants.flags.y|=32;
                 materialPushConstants.emissive = glm::vec4(material.emissive, 0.0f);
-                materialPushConstants.textureSettings = glm::vec4(material.normalScale, material.occlusionStrength, 0, 0);
+                materialPushConstants.textureSettings = glm::vec4(material.normalScale, material.occlusionStrength, float(material.reflectionProfile+1), 0);
                 materialPushConstants.baseColor =
                     glm::vec4(
                         material.diffuseColor[0],

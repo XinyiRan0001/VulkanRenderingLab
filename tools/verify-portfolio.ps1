@@ -3,6 +3,8 @@ $ErrorActionPreference='Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 $checks=@()
 try {
+    python tools/audit-publication.py
+    if($LASTEXITCODE -ne 0){throw 'Publication audit failed'}
     New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
     $reportPath=Join-Path $OutputDirectory 'report.json'
     # A failed retry must not leave an older success report in place.
@@ -29,7 +31,8 @@ try {
         @{name='showcases';script='tools/verify-workbench.ps1'},
         @{name='rough';script='tools/verify-rough-workbench.ps1'},
         @{name='visibility';script='tools/verify-visibility-workbench.ps1'},
-        @{name='reflection-lab';script='tools/verify-reflection-lab.ps1'})){
+        @{name='reflection-lab';script='tools/verify-reflection-lab.ps1'},
+        @{name='mirror-tool';script='tools/verify-mirror-tool.ps1'})){
         $destination=Join-Path $OutputDirectory $case.name
         & (Join-Path '.' $case.script) -OutputDirectory $destination *> (Join-Path $OutputDirectory "$($case.name).log")
         if($LASTEXITCODE -ne 0){throw "Acceptance failed: $($case.name)"}

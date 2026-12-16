@@ -1,13 +1,18 @@
 #version 460
 layout(local_size_x=64) in;
-struct RayTriangle{vec4 a,b,c,na,nb,nc,color,properties,uv01,uv2;};
+struct RayTriangle{vec4 a,b,c,na,nb,nc,color,properties,uv01,uv2,previousA,previousB,previousC;};
 layout(set=0,binding=1,std430) buffer Triangles{RayTriangle triangles[];};
 layout(set=0,binding=4,std430) readonly buffer Vertices{float vertices[];};
 layout(set=0,binding=5,std430) readonly buffer Metadata{uvec4 indices[];};
-layout(push_constant) uniform Settings{uint count;} settings;
+layout(push_constant) uniform Settings{uint count;uint previousOffset;} settings;
 vec4 position(uint i){uint b=i*15;return vec4(vertices[b],vertices[b+1],vertices[b+2],1);}
 vec4 normal(uint i){uint b=i*15+6;return vec4(vertices[b],vertices[b+1],vertices[b+2],0);}
 vec2 uv(uint i){uint b=i*15+9;return vec2(vertices[b],vertices[b+1]);}
+vec4 previousPosition(uint i){
+    if(settings.previousOffset==0)return position(i);
+    uint b=settings.previousOffset+i*4;
+    return vec4(vertices[b],vertices[b+1],vertices[b+2],1);
+}
 void main()
 {
     uint workIndex = gl_GlobalInvocationID.x;
@@ -20,6 +25,9 @@ void main()
     triangles[triangleIndex].a = position(vertexIds.x);
     triangles[triangleIndex].b = position(vertexIds.y);
     triangles[triangleIndex].c = position(vertexIds.z);
+    triangles[triangleIndex].previousA = previousPosition(vertexIds.x);
+    triangles[triangleIndex].previousB = previousPosition(vertexIds.y);
+    triangles[triangleIndex].previousC = previousPosition(vertexIds.z);
     triangles[triangleIndex].na = normal(vertexIds.x);
     triangles[triangleIndex].nb = normal(vertexIds.y);
     triangles[triangleIndex].nc = normal(vertexIds.z);

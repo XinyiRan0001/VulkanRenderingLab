@@ -25,6 +25,9 @@ try {
         if($content -match 'VUID-|SYNC-HAZARD|Validation Error'){throw "Vulkan validation failed: $log"}
         $rows=[regex]::Matches($content,'\[Ray Skinning Verify\] triangles=(\d+) raster_position_error=([\d.eE+-]+) normals=OK refit=BLAS\+TLAS')
         if($rows.Count -lt 3){throw "Missing per-frame AS/raster agreement: $log"}
+        $previousRows=[regex]::Matches($content,'\[Ray Previous Geometry Verify\] triangles=(\d+) previous_position_error=([\d.eE+-]+)')
+        if($previousRows.Count -lt 3){throw "Missing submitted previous-pose triangle checks: $log"}
+        foreach($row in $previousRows){if([double]::Parse($row.Groups[2].Value,[cultureinfo]::InvariantCulture) -gt .0003){throw "Previous-pose triangle mismatch: $log"}}
         if([regex]::Matches($content,'\[Ray Query Verify\]').Count -lt 4 -or $content -notmatch '\[Skinning Verify\]' -or $content -notmatch '\[Prepass Verify\]'){throw "Missing CPU/GPU deformation + ray + prepass checks: $log"}
         if($case.Name -in @("resize","resolution") -and [regex]::Matches($content,'\[Ray Query Build\] updatable').Count -lt 2){throw "Dynamic AS not rebuilt: $log"}
         Write-Host "PASS ray character $($case.Name): raster/AS vertices + normals + alpha-aware rays + motion + sync"

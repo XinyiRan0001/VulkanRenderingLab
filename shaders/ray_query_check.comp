@@ -2,7 +2,7 @@
 #extension GL_EXT_ray_query : require
 layout(local_size_x=64) in;
 layout(set=0,binding=0) uniform accelerationStructureEXT scene;
-struct RayTriangle{vec4 a,b,c,na,nb,nc,color,properties,uv01,uv2;};
+struct RayTriangle{vec4 a,b,c,na,nb,nc,color,properties,uv01,uv2,previousA,previousB,previousC;};
 layout(set=0,binding=1,std430) readonly buffer Triangles{RayTriangle triangles[];};
 layout(set=0,binding=5,std430) readonly buffer PrimitiveMap{uvec4 primitiveMap[];};
 layout(set=0,binding=2) uniform RaySettings{vec4 settings;vec4 filterSettings;} raySettings;

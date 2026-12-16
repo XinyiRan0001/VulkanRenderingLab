@@ -33,6 +33,14 @@ public:
     bool HistoryBilinear() const {return m_HistoryBilinear;}
     void SetHitReprojection(bool enabled){m_HitReprojection=enabled;}
     bool HitReprojection() const {return m_HitReprojection;}
+    void SetBoundaryFilter(bool enabled){m_BoundaryFilter=enabled;}
+    bool BoundaryFilter() const{return m_BoundaryFilter;}
+    void ConfigureVariance(bool enabled,float strength=4.f,float floor=.0001f,bool noiseAware=true);
+    bool VarianceEnabled() const{return m_VarianceEnabled;}
+    float VarianceStrength() const{return m_VarianceStrength;}
+    float VarianceFloor() const{return m_VarianceFloor;}
+    bool VarianceNoiseAware() const{return m_VarianceNoiseAware;}
+    void SetSkinnedHitMotion(bool enabled){m_SkinnedHitMotion=enabled;}
     void SetRigidTranslation(glm::vec3 value){m_Translation=value;}
     void SetDisplay(int mode);
     int Display() const {return m_Display;}
@@ -43,6 +51,12 @@ public:
     void ResetHistory(){m_History.Invalidate();}
     bool TemporalEnabled() const {return m_History.Enabled();}
     uint32_t HistoryFrames() const {return m_History.Frames();}
+    const char* HistoryResetReason() const {
+        if(!m_History.Enabled())return "Disabled";
+        if(!m_History.Current().reset)return "Accumulating";
+        const int field=m_History.ChangedField();
+        return field<0?"Transition/seek":field<48?"Camera/geometry":field<88?"Lighting":field<92?"Animation": "Settings";
+    }
     void SetSamples(int samples);
     int Samples() const {return m_Samples;}
     void SetFurnace(bool value){m_Furnace=value;}
@@ -52,6 +66,8 @@ public:
     bool HitGuidance() const {return m_HitGuidance;}
     void ReadCompleted();
     void MarkSubmitted(){
+        m_LastVariance=m_PreparedVariance;
+        m_LastBoundaryFilter=m_PreparedBoundaryFilter;
         m_LastReprojection=m_PreparedReprojection;
         m_LastHistoryBilinear=m_PreparedHistoryBilinear;
         m_LastSupport=m_PreparedSupport;m_LastSupportPolicy=m_PreparedSupportPolicy;
@@ -91,6 +107,13 @@ private:
     bool m_PreparedSupport=false,m_LastSupport=false,m_FixedPhase=false,m_PreparedFixedPhase=false,m_LastFixedPhase=false;
     uint32_t m_PreparedSamplingPhase=0,m_LastSamplingPhase=0;
     bool m_HitReprojection=false,m_HistoryBilinear=false,m_PreparedHistoryBilinear=false,m_LastHistoryBilinear=false;
+    bool m_SkinnedHitMotion=false;
+    bool m_VarianceEnabled=false;
+    bool m_VarianceNoiseAware=true;
+    float m_VarianceStrength=4.f,m_VarianceFloor=.0001f;
+    glm::vec4 m_PreparedVariance{},m_LastVariance{};
+    bool m_BoundaryFilter=false,m_PreparedBoundaryFilter=false,m_LastBoundaryFilter=false;
+    std::unique_ptr<Image> m_ExpectedHitPosition;
     glm::vec3 m_Translation{},m_PreviousTranslation{},m_PreparedTranslation{},m_LastTranslation{};
     glm::vec4 m_PreparedHitMotion{},m_LastHitMotion{},m_PreviousCamera{},m_LastPreviousCamera{};
     int m_Display=0,m_PreparedDisplay=0,m_LastDisplay=0;

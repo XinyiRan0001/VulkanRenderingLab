@@ -59,8 +59,8 @@ layout(location = 5) flat in int fragShadowMode;
 layout(location = 6) in vec4 fragTangent;
 layout(location = 7) flat in vec4 fragInstanceProperties;
 #else
-struct ComputeMaterial { vec4 properties; };
-const ComputeMaterial material=ComputeMaterial(vec4(0));
+struct ComputeMaterial { vec4 properties; vec4 textureSettings; };
+const ComputeMaterial material=ComputeMaterial(vec4(0),vec4(0));
 #endif
 layout(binding = 8) uniform sampler2D normalMap;
 layout(binding = 9) uniform sampler2D metallicRoughnessMap;
@@ -72,10 +72,11 @@ layout(location = 0) out vec4 outColor;
 #endif
 #ifdef ENABLE_RAY_QUERY
 layout(set=1,binding=0) uniform accelerationStructureEXT rayScene;
-struct RayTriangle{vec4 a,b,c,na,nb,nc,color,properties,uv01,uv2;};
+struct RayTriangle{vec4 a,b,c,na,nb,nc,color,properties,uv01,uv2,previousA,previousB,previousC;};
 layout(set=1,binding=1,std430) readonly buffer RayTriangles{RayTriangle rayTriangles[];};
 layout(set=1,binding=5,std430) readonly buffer RayPrimitiveMap{uvec4 rayPrimitiveMap[];};
-layout(set=1,binding=2) uniform RaySettings{vec4 settings;vec4 filterSettings;} ray;
+struct MirrorProfile{vec4 options;vec4 cool;vec4 warm;vec4 shadow;vec4 lit;};
+layout(set=1,binding=2) uniform RaySettings{vec4 settings;vec4 filterSettings;MirrorProfile profiles[8];} ray;
 layout(set=1,binding=7) uniform sampler2D rayAtlas;
 #ifndef ROUGH_COMPUTE
 layout(set=1,binding=8) uniform sampler2D rawReflectionTexture;
@@ -792,7 +793,14 @@ float MirrorShadowVisibility(vec3 position,vec3 normal,vec3 lightDirection,float
     return visible/float(count);
 }
 // Outer mirrors filter the inner mirror's linear radiance, not its source albedo.
-vec3 FilterMirrorImage(vec3 radiance,int style){
+bool HasMirrorProfile(int profile){return profile>=0 && profile<8 && ray.profiles[profile].options.z>.5;}
+int MirrorStyle(int original,int profile){return ray.settings.x>1.5?(HasMirrorProfile(profile)?int(ray.profiles[profile].options.x+.5):((original==1 || original==2)?original:0)):0;}
+float MirrorStrength(int profile){return HasMirrorProfile(profile)?ray.profiles[profile].options.y:1.0;}
+vec3 MirrorCool(int profile){return HasMirrorProfile(profile)?ray.profiles[profile].cool.rgb:vec3(.035,.12,.42);}
+vec3 MirrorWarm(int profile){return HasMirrorProfile(profile)?ray.profiles[profile].warm.rgb:vec3(1.35,.55,.10);}
+vec3 MirrorShadow(int profile){return HasMirrorProfile(profile)?ray.profiles[profile].shadow.rgb:vec3(.65,.57,.88);}
+vec3 MirrorLit(int profile){return HasMirrorProfile(profile)?ray.profiles[profile].lit.rgb:vec3(1.04,1.0,.90);}
+vec3 FilterMirrorImage(vec3 radiance,int style,int profile){
     float luminance=dot(radiance,vec3(.2126,.7152,.0722));
     if(style==0 || luminance<=.00001)return radiance;
     float tone=luminance/(1.0+luminance);
@@ -801,15 +809,16 @@ vec3 FilterMirrorImage(vec3 radiance,int style){
         // Preserve the inner palette while simplifying its brightness.
         // Keep the incoming energy: nested mirrors must not restore a fixed
         // brightness floor when the terminal surface is dimmed or unlit.
-        return radiance*(.55+.45*band);
+        return mix(radiance,radiance*(.55+.45*band),MirrorStrength(profile));
     }
-    vec3 palette=mix(vec3(.035,.12,.42),vec3(1.35,.55,.10),smoothstep(.08,.55,tone));
-    return palette*(luminance/max(dot(palette,vec3(.2126,.7152,.0722)),.00001));
+    vec3 palette=mix(MirrorCool(profile),MirrorWarm(profile),smoothstep(.08,.55,tone));
+    return mix(radiance,palette*(luminance/max(dot(palette,vec3(.2126,.7152,.0722)),.00001)),MirrorStrength(profile));
 }
 // Environment filtering preserves radiance detail instead of flattening it to a palette.
-vec3 FilterMirrorEnvironment(vec3 radiance,int style,float strength){
+vec3 FilterMirrorEnvironment(vec3 radiance,int style,float strength,int profile){
     float luminance=dot(radiance,vec3(.2126,.7152,.0722));
     if(style==0 || luminance<=.00001)return radiance;
+    strength*=MirrorStrength(profile);
     float tone=luminance/(1.0+luminance);
     if(style==1){
         float bands=.1;
@@ -823,15 +832,15 @@ vec3 FilterMirrorEnvironment(vec3 radiance,int style,float strength){
         return radiance*(target/luminance);
     }
     // A normalized tint keeps source luminance; retain some original environment hue.
-    vec3 tint=mix(vec3(.30,.53,1.20),vec3(1.25,.73,.32),smoothstep(.12,.78,tone));
-    tint/=dot(tint,vec3(.2126,.7152,.0722));
+    vec3 tint=mix(MirrorCool(profile),MirrorWarm(profile),smoothstep(.12,.78,tone));
+    tint/=max(dot(tint,vec3(.2126,.7152,.0722)),.00001);
     return mix(radiance,luminance*tint,.72*strength);
 }
-vec3 ResolveMirrorStyles(vec3 radiance,int styles[3],vec3 weights[3],int count){
+vec3 ResolveMirrorStyles(vec3 radiance,int styles[3],int profiles[3],vec3 weights[3],int count){
     // The innermost style already shaded the final surface. Walk back outwards.
     for(int i=count-1;i>=0;--i){
         radiance*=weights[i];
-        if(i>0)radiance=FilterMirrorImage(radiance,styles[i-1]);
+        if(i>0)radiance=FilterMirrorImage(radiance,styles[i-1],profiles[i-1]);
     }
     return radiance;
 }
@@ -840,8 +849,9 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
     // Iterative path: the primary receiver already supplied the first reflection.
     // Up to three traced segments, including at most two further mirror hits.
     vec3 normal=vec3(0),position=vec3(0);
-    int styles[3];vec3 weights[3];int count=1;
-    styles[0]=!singleBounce && ray.settings.x>1.5?int(material.properties.w+.5)-1:0;
+    int styles[3],profiles[3];vec3 weights[3];int count=1;
+    profiles[0]=singleBounce?-1:int(material.textureSettings.z+.5)-1;
+    styles[0]=singleBounce?0:MirrorStyle(int(material.properties.w+.5)-1,profiles[0]);
     weights[0]=vec3(1);
     RayTriangle triangle;vec2 bary=vec2(0);
     hit=false;distance=ray.settings.w;
@@ -859,7 +869,7 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
             // strength across layers so repeated reflections do not erase image detail.
             float strength=.85/float(count);
             for(int layer=count-1;layer>=0;--layer){
-                environment=FilterMirrorEnvironment(environment,styles[layer],strength);
+                environment=FilterMirrorEnvironment(environment,styles[layer],strength,profiles[layer]);
                 environment*=weights[layer];
             }
             return environment;
@@ -874,7 +884,8 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
         // Never shade an intermediate mirror as an opaque painted surface.
         // The bounded path returns no extra radiance if the budget is exhausted.
         if(singleBounce || segment==2)return ubo.rayShadowSettings.z>.5?vec3(.5):vec3(0);
-        styles[count]=ray.settings.x>1.5?int(triangle.properties.z+.5)-1:0;
+        profiles[count]=((int(triangle.properties.w)>>8)&255)-1;
+        styles[count]=MirrorStyle(int(triangle.properties.z+.5)-1,profiles[count]);
         weights[count]=FresnelSchlick(max(dot(normal,-direction),0.0),
                                     mix(vec3(.04),triangle.color.rgb,triangle.properties.x));
         ++count;
@@ -889,6 +900,16 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
     // Shade the terminal surface using the innermost receiver, then unwind the path.
     vec3 lightRadiance=ubo.pointLight.color.rgb*ubo.pointLight.color.a/max(lightDistance*lightDistance,.01);
     int style=styles[count-1];
+    int profile=profiles[count-1];float styleStrength=MirrorStrength(profile);
+    vec3 pbr=vec3(0);
+    if(style==0 || styleStrength<1.0){
+        pbr=EvaluateCookTorranceLight(color,normal,-direction,lightDirection,lightRadiance,metallic,roughness)*visibility;
+        if(ubo.shadowSettings.y!=0){
+            float ndv=max(dot(normal,-direction),.001);vec3 f=FresnelSchlickRoughness(ndv,mix(vec3(.04),color,metallic),roughness);vec2 brdf=texture(brdfLUT,vec2(ndv,roughness)).rg;
+            pbr+=(1-f)*(1-metallic)*texture(irradianceMap,RotateEnvironment(normal)).rgb*color;
+            pbr+=textureLod(prefilteredEnvironmentMap,RotateEnvironment(reflect(direction,normal)),roughness*7).rgb*(f*brdf.x+brdf.y);
+        }else pbr+=color*.04*(1-metallic);
+    }
     vec3 environmentDiffuse=vec3(0);
     if((style==1 || style==2) && ubo.shadowSettings.y!=0)
         environmentDiffuse=texture(irradianceMap,RotateEnvironment(normal)).rgb;
@@ -903,27 +924,21 @@ vec3 TraceMirror(vec3 p,vec3 n,vec3 direction,bool singleBounce,out bool hit,out
         // A multiplicative light ramp alone cannot reveal a black base color.
         float ink=1.0-smoothstep(.015,.16,luminance);
         vec3 painted=mix(color,vec3(.10,.14,.26),ink);
-        vec3 tint=mix(vec3(.65,.57,.88),vec3(1.04,1.0,.90),band);
+        vec3 tint=mix(MirrorShadow(profile),MirrorLit(profile),band);
         vec3 direct=painted*(.38+1.05*band)*tint*lightRadiance*visibility*smoothstep(0.0,.08,ndl);
-        vec3 ambient=painted*vec3(.65,.57,.88)*environmentDiffuse*.35;
-        return ResolveMirrorStyles(direct+ambient,styles,weights,count);
+        vec3 ambient=painted*MirrorShadow(profile)*environmentDiffuse*.35;
+        return ResolveMirrorStyles(mix(pbr,direct+ambient,styleStrength),styles,profiles,weights,count);
     }
     if(style==2){
         float facing=dot(normal,lightDirection)*.5+.5;
-        vec3 cool=vec3(.035,.12,.42),warm=vec3(1.35,.55,.10);
+        vec3 cool=MirrorCool(profile),warm=MirrorWarm(profile);
         float luminance=dot(color,vec3(.2126,.7152,.0722));
         float pigment=.4+.8*sqrt(max(luminance,0.0));
         vec3 direct=mix(cool,warm,smoothstep(.2,.85,facing))*pigment*lightRadiance*visibility*smoothstep(0.0,.08,max(dot(normal,lightDirection),0.0));
         vec3 ambient=cool*pigment*environmentDiffuse*.65;
-        return ResolveMirrorStyles(direct+ambient,styles,weights,count);
+        return ResolveMirrorStyles(mix(pbr,direct+ambient,styleStrength),styles,profiles,weights,count);
     }
-    vec3 radiance=EvaluateCookTorranceLight(color,normal,-direction,lightDirection,lightRadiance,metallic,roughness)*visibility;
-    if(ubo.shadowSettings.y!=0){
-        float ndv=max(dot(normal,-direction),.001);vec3 fresnel=FresnelSchlickRoughness(ndv,mix(vec3(.04),color,metallic),roughness);vec2 brdf=texture(brdfLUT,vec2(ndv,roughness)).rg;
-        radiance+=(1-fresnel)*(1-metallic)*texture(irradianceMap,RotateEnvironment(normal)).rgb*color;
-        radiance+=textureLod(prefilteredEnvironmentMap,RotateEnvironment(reflect(direction,normal)),roughness*7).rgb*(fresnel*brdf.x+brdf.y);
-    }else radiance+=color*.04*(1-metallic);
-    return ResolveMirrorStyles(radiance,styles,weights,count);
+    return ResolveMirrorStyles(pbr,styles,profiles,weights,count);
 }
 // Scramble the stratified sequence per pixel to trade coherent ghosts for fine grain.
 float ReflectionSampleShift(uvec2 pixel,uint salt){
@@ -1320,10 +1335,13 @@ layout(local_size_x=8,local_size_y=8) in;
 layout(set=2,binding=0,rgba32f) uniform writeonly image2D roughRawOutput;
 layout(set=2,binding=6,rgba32f) uniform writeonly image2D roughHitOutput;
 layout(set=2,binding=12,rgba32f) uniform writeonly image2D roughHitPositionOutput;
+layout(set=2,binding=20,rgba32f) uniform writeonly image2D expectedHitPositionOutput;
+vec4 expectedHitPosition=vec4(0);
 // A deterministic ideal-direction query is a stable proxy for the reflection lobe.
 // Never average unrelated sample normals or take the nearest of stochastic samples.
 vec4 ReflectionHitGuide(vec3 world,vec3 normal,vec3 viewDirection,out vec4 hitPosition){
     hitPosition=vec4(0,0,0,-1);
+    expectedHitPosition=vec4(0,0,0,-1);
     vec3 direction=normalize(reflect(-viewDirection,normal));
     rayQueryEXT query;
     rayQueryInitializeEXT(query,rayScene,0,255,world+normal*ray.settings.z,ray.settings.z,direction,ray.settings.w);
@@ -1333,6 +1351,7 @@ vec4 ReflectionHitGuide(vec3 world,vec3 normal,vec3 viewDirection,out vec4 hitPo
     RayTriangle triangle=rayTriangles[RayTriangleIndex(query)];
     vec2 bary=rayQueryGetIntersectionBarycentricsEXT(query,true);
     hitPosition=vec4(triangle.a.xyz*(1-bary.x-bary.y)+triangle.b.xyz*bary.x+triangle.c.xyz*bary.y,triangle.uv2.z>.5?2+triangle.uv2.w:1);
+    expectedHitPosition=vec4(triangle.previousA.xyz*(1-bary.x-bary.y)+triangle.previousB.xyz*bary.x+triangle.previousC.xyz*bary.y,hitPosition.w);
     vec3 hitNormal=normalize(triangle.na.xyz*(1-bary.x-bary.y)+triangle.nb.xyz*bary.x+triangle.nc.xyz*bary.y);
     if(dot(hitNormal,direction)>0)hitNormal=-hitNormal;
     return vec4(hitNormal,rayQueryGetIntersectionTEXT(query,true));
@@ -1341,7 +1360,7 @@ layout(set=2,binding=3) uniform sampler2D roughNormal;
 layout(set=2,binding=4) uniform sampler2D roughDepth;
 layout(set=2,binding=5) uniform FilterCamera{
     mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;
-    mat4 previousViewProjection;ivec4 temporal;vec4 displayRegion,hitMotion,previousCamera;ivec4 sampling;
+    mat4 previousViewProjection;ivec4 temporal;vec4 displayRegion,hitMotion,previousCamera;ivec4 sampling;vec4 reconstruction;
 } filterCamera;
 layout(set=2,binding=13,rgba32f) uniform writeonly image2D samplingOutput;
 layout(set=2,binding=14) uniform sampler2D samplingHistory;
@@ -1359,7 +1378,7 @@ bool SamplingHistory(vec3 world,float roughness,vec4 hit,vec4 surface,out ivec2 
     vec4 clip=filterCamera.previousViewProjection*vec4(world,1);
     bool rigid=filterCamera.hitMotion.w>.5 && surface.w>=2;
     if(rigid){
-        vec3 previousHit=surface.xyz-filterCamera.hitMotion.xyz;
+        vec3 previousHit=filterCamera.hitMotion.w>1.5?expectedHitPosition.xyz:surface.xyz-filterCamera.hitMotion.xyz;
         vec3 virtualHit=vec3(previousHit.x,-previousHit.y,previousHit.z);
         vec3 direction=virtualHit-filterCamera.previousCamera.xyz;
         if(previousHit.y<=0 || filterCamera.previousCamera.y<=0 || abs(direction.y)<=1e-6)return false;
@@ -1378,7 +1397,7 @@ bool SamplingHistory(vec3 world,float roughness,vec4 hit,vec4 surface,out ivec2 
        abs(abs(oldColor.a)-roughness)>=.001)return false;
     vec4 oldHit=texelFetch(samplingHit,p,0),oldSurface=texelFetch(samplingHitPosition,p,0);
     if(rigid)return oldSurface.w==surface.w && dot(hit.xyz,oldHit.xyz)>.95 &&
-        distance(surface.xyz-filterCamera.hitMotion.xyz,oldSurface.xyz)<.03+.005*distanceToCamera;
+        distance(filterCamera.hitMotion.w>1.5?expectedHitPosition.xyz:surface.xyz-filterCamera.hitMotion.xyz,oldSurface.xyz)<.03+.005*distanceToCamera;
     // Material identity is checked even when hit-motion tracking is disabled.
     if(oldSurface.w!=surface.w)return false;
     return (hit.w<0 && oldHit.w<0) || (hit.w>0 && oldHit.w>0 &&
@@ -1410,8 +1429,9 @@ void main(){
     uint samples=uint(abs(filterCamera.size.w)),weight=0u;
     bool eligible=receiver && roughness>.1;
     bool temporalScore=filterCamera.sampling.x!=0 && filterCamera.sampling.y!=0;
+    bool collectMoments=temporalScore || filterCamera.reconstruction.x>.5;
     ivec2 historyPixel=ivec2(0);vec4 previousMoments=vec4(0);bool validMoments=false;
-    if(receiver && temporalScore){
+    if(receiver && collectMoments){
         hitGuide=ray.settings.x>.5?ReflectionHitGuide(world,normal,normalize(ubo.cameraPosition.xyz-world),hitPosition):vec4(0,0,0,-1);
         if(eligible && SamplingHistory(world,roughness,hitGuide,hitPosition,historyPixel)){
             previousMoments=texelFetch(samplingMoments,historyPixel,0);
@@ -1471,15 +1491,16 @@ void main(){
                 radiance=TraceRoughReflection(world,normal,normalize(ubo.cameraPosition.xyz-world),
                                               roughness,vec3(.75,.77,.8),samples,filterCamera.size.w<0,uint(filterCamera.sequence.x),pixel,hit,distance);
             }
-            if(!temporalScore)hitGuide=ray.settings.x>.5?
+            if(!collectMoments)hitGuide=ray.settings.x>.5?
                 ReflectionHitGuide(world,normal,normalize(ubo.cameraPosition.xyz-world),hitPosition):vec4(0,0,0,-1);
             outputValue=vec4(radiance,hit?roughness:-roughness);
     }
     imageStore(roughRawOutput,pixel,outputValue);
     imageStore(roughHitOutput,pixel,hitGuide);
     imageStore(roughHitPositionOutput,pixel,hitPosition);
+    imageStore(expectedHitPositionOutput,pixel,expectedHitPosition);
     vec4 moments=vec4(0);
-    if(eligible && temporalScore){
+    if(eligible && collectMoments){
         float luminance=dot(max(outputValue.rgb,vec3(0)),vec3(.2126,.7152,.0722));
         float age=validMoments?min(previousMoments.z+1.,32.):1.;
         vec2 values=vec2(luminance,luminance*luminance);

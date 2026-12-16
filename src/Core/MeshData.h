@@ -48,6 +48,7 @@ struct MaterialData
     bool blend=false, doubleSided=false, mipmapped=false;
     bool rayMirror=false;
     int reflectionStyle=0; // 0: PBR, 1: Toon, 2: cool/warm.
+    int reflectionProfile=-1; // Stable scene receiver slot; independent of selected shading style.
     float metallic = 0.0f;
     float roughness = 0.5f;
     float ambientOcclusion = 1.0f;
@@ -78,6 +79,7 @@ struct MaterialData
 // flags.z = main vertex shader uses compacted visible-instance IDs
 // flags.w = base offset of this group in the compacted visible-ID buffer
 // textureSettings.xy = normal scale, occlusion strength
+// textureSettings.z = receiver profile slot + 1 (0 means unassigned)
 //
 // properties.x  = metallic
 // properties.y  = roughness

@@ -3,6 +3,36 @@
 #include <stdexcept>
 #include <cmath>
 #include <iostream>
+#include <fstream>
+#include <sstream>
+
+void ExerciseMirrorToolSmokeFrame(VulkanContext& context,WorkbenchState& state,int frame,const std::string& capture){
+    const std::string path="build/mirror-tool/session.vrlmirrors";
+    auto text=[](const MirrorStyles::Library& p){std::ostringstream s;MirrorStyles::Write(s,p);return s.str();};
+    auto custom=[](){auto p=MirrorStyles::Defaults();p[0].style=2;p[0].strength=.7f;p[0].cool={{.2f,.6f,.05f}};p[0].warm={{1.6f,.1f,.3f}};return p;};
+    if(frame==0){context.SetAnimationTime(.8f);context.Playback()->playing=false;auto l=context.GetLightControls();l.orbit=false;l.position={3,3,3};context.SetLightControls(l);}
+    if(frame==4){auto p=context.GetMirrorPresets();p[0].style=0;context.SetMirrorPresets(p);if(p[1].style!=2)throw std::runtime_error("Other mirror was edited");}
+    if(frame==8)context.SetMirrorPresets(custom());
+    if(frame==12){context.SaveMirrorPresets(path);auto p=MirrorStyles::Defaults();p[1].style=1;p[1].shadow={{.4f,.1f,.1f}};context.SetMirrorPresets(p);}
+    if(frame==16)context.LoadMirrorPresets(path);
+    if(frame==20)context.SetHalfAo(true);
+    if(frame==24 && (text(context.GetMirrorPresets())!=text(custom()) || !context.HalfAo()))throw std::runtime_error("Mirror config lost through renderer reconstruction");
+    if(frame==26){auto p=context.GetMirrorPresets();for(auto& m:p)m.strength=0;context.SetMirrorPresets(p);}
+    if(frame==30){state.styles=false;context.SetMirrorStyles(false);}
+    if(frame==34){state.styles=true;context.SetMirrorStyles(true);auto p=MirrorStyles::Defaults();for(auto& m:p){m.cool={0,0,0};m.warm={0,0,0};m.shadow={0,0,0};m.lit={0,0,0};}context.SetMirrorPresets(p);}
+    if(frame==38){
+        context.LoadMirrorPresets(path);const auto before=text(context.GetMirrorPresets());std::ofstream bad("build/mirror-tool/invalid.vrlmirrors");bad<<"bad schema";bad.close();bool rejected=false;
+        try{context.LoadMirrorPresets("build/mirror-tool/invalid.vrlmirrors");}catch(const std::exception&){rejected=true;}
+        if(!rejected || text(context.GetMirrorPresets())!=before)throw std::runtime_error("Failed load changed live mirror config");
+        auto unknown=context.GetMirrorPresets();unknown[0].id="missing";rejected=false;try{context.SetMirrorPresets(unknown);}catch(const std::exception&){rejected=true;}
+        if(!rejected || text(context.GetMirrorPresets())!=before)throw std::runtime_error("Unknown receiver changed live config");
+    }
+    if(frame==45 || frame==49)if(text(context.GetMirrorPresets())!=text(MirrorStyles::Defaults()))throw std::runtime_error("Showcase reset lost default mirror profiles");
+    if(frame==3 || frame==7 || frame==11 || frame==15 || frame==19 || frame==25 || frame==29 || frame==33 || frame==37 || frame==41 || frame==45 || frame==49){
+        std::cout<<"[Mirror Tool] frame="<<frame<<" scene="<<state.scene<<" styles="<<state.styles<<std::endl;
+        if(!capture.empty())context.CaptureNextFrame(capture+".mirror-frame"+std::to_string(frame)+".png");
+    }
+}
 
 void ExerciseLightSmokeFrame(VulkanContext& context,WorkbenchState& state,int frame,const std::string& capture){
     if(frame>=76){

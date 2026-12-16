@@ -40,7 +40,7 @@ Motion-vector reference sampling also requires a D32-depth match within 2e-7 and
 
 The workbench's **Loop inspection** tools can trim the sampled source interval without editing this asset, preview it in place, pause/scrub its exact endpoints and plot both sole-proxy trajectories. See the [workbench instructions](workbench.md#inspect-a-walking-cycle). Trimmed intervals still need full-body visual review; small foot endpoint gaps alone do not prove a valid gait loop.
 
-The [cycle analysis](walking-cycle-analysis.zh-CN.md) subsequently found that **0.416666667–1.875 seconds** closes the full-body pose. This is now the Character locomotion showcase default; the full-clip seam measurements above remain valid for the original 0–1.875 interval. Endpoint velocities and the Idle-ground proxy discrepancy still need attention. The GLB is unchanged.
+The [cycle analysis](animation/walking-cycle.md) subsequently found that **0.416666667–1.875 seconds** closes the full-body pose. This is now the Character locomotion showcase default; the full-clip seam measurements above remain valid for the original 0–1.875 interval. Endpoint velocities and the Idle-ground proxy discrepancy still need attention. The GLB is unchanged.
 
 ## Contact calibration measurements
 

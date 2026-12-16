@@ -20,8 +20,10 @@ inline MeshData CreateRayQueryScene(bool character = false, bool roughReflection
     // Separate receiver materials select hit shading without changing the source objects.
     int toon = material({.88f, .9f, .95f}, 1, .03f, true);
     mesh.materials[toon].reflectionStyle = 1;
+    mesh.materials[toon].reflectionProfile = 0;
     int duotone = material({.88f, .9f, .95f}, 1, .03f, true);
     mesh.materials[duotone].reflectionStyle = 2;
+    mesh.materials[duotone].reflectionProfile = 1;
     const auto quad = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 n, int mat) {
         uint32_t first = uint32_t(mesh.vertices.size()), index = uint32_t(mesh.indices.size());
         for (auto p : {a, b, c, d})

@@ -4,6 +4,10 @@ A separate [rigid reflected-hit experiment](reflection-hit-motion.md) now tests
 translation-aware lookup on one moving checkerboard object. The regular
 workbench path below continues to use receiver reprojection and hit rejection.
 
+An additional opt-in [skinned hit-history experiment](reflection-skinned-history.md)
+uses barycentric correspondence through previous submitted triangle positions.
+The receiver-only path described below remains the default.
+
 The rough-reflection path has two opt-in temporal modes. `static` retains the
 finite-sample running-mean experiment and resets the whole image when the camera
 or pose changes. `motion` reprojects the demo's static floor receivers while the

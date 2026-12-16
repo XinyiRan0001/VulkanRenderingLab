@@ -3,6 +3,7 @@
 #include "PoseControls.h"
 #include "VisibilityStatistics.h"
 #include "ReflectionStatistics.h"
+#include "../Rendering/MirrorStyleConfig.h"
 
 #define GLFW_INCLUDE_VULKAN
 
@@ -129,6 +130,8 @@ public:
     void SetReflectionAdaptiveTemporal(bool enabled);
     void SetReflectionObjectOffset(float offset);
     void SetReflectionHitReprojection(bool enabled);
+    void SetReflectionBoundaryFilter(bool enabled);
+    void ConfigureReflectionVariance(bool enabled,float strength=4.f,float floor=.0001f,bool noiseAware=true);
     void SetReflectionHistoryBilinear(bool enabled);
     void SetReflectionHistorySupport(int policy);
     void SetReflectionFixedPhase(bool enabled);
@@ -158,6 +161,10 @@ public:
     LightControls GetLightControls() const;
     void SetLightControls(const LightControls&);
     void ResetLightControls();
+    MirrorStyles::Library GetMirrorPresets() const;
+    void SetMirrorPresets(const MirrorStyles::Library&);
+    void SaveMirrorPresets(const std::string& path) const;
+    void LoadMirrorPresets(const std::string& path);
     void ConfigureFixedRayPose(bool reuseUpdates);
     void StartRayTiming(const std::string& path, int warmup, int samples);
     bool AoTimingActive() const { return m_AoTimingActive; }

@@ -129,7 +129,7 @@ int main(int argc, char **argv)
         int reviewContinuousStage=0,reviewGroundFrames=0;
         int motionReview=0,reviewReleaseFrame=240;
         bool workbenchCharacter=false,workbenchCharacterTest=false;
-        bool workbenchLab=false,workbenchLabTest=false,workbenchAsTest=false,workbenchLightTest=false;
+        bool workbenchLab=false,workbenchLabTest=false,workbenchAsTest=false,workbenchLightTest=false,workbenchMirrorTest=false;
         bool taa=false,taaJitter=true,taaCycle=false;int taaResetFrame=-1;std::string taaDump;
         bool workbenchSmoke = false, workbenchVisibilityTest = false, workbenchRoughTest = false;
         bool renderdocCapture = false;
@@ -168,6 +168,10 @@ int main(int argc, char **argv)
         bool mirrorStyles=true, roughRayScene=false, reflectionDenoise=true, reflectionHitGuidance=true;
         int reflectionSamples=8,reflectionDisplay=0;
         bool reflectionAdaptive=false,reflectionAdaptiveTemporal=true;
+        bool reflectionBoundaryFilter=false;
+        bool reflectionVariance=false;float reflectionVarianceStrength=4.f,reflectionVarianceFloor=.0001f;
+        bool reflectionVarianceNoiseAware=true;
+        bool reflectionVarianceCycle=false;
         bool reflectionMotionScene=false,reflectionHitReprojection=false,reflectionHitCycle=false,reflectionHistoryBilinear=false,reflectionHistoryCycle=false,reflectionObjectStep=false;
         int reflectionHistorySupport=-1;
         bool reflectionSupportCycle=false,reflectionFixedPhase=false;
@@ -215,6 +219,16 @@ int main(int argc, char **argv)
             if(option=="--taa-jitter" && i+1<argc){const std::string value=argv[++i];if(value!="on" && value!="off")throw std::runtime_error("TAA jitter must be on|off");taaJitter=value=="on";continue;}
             if(option=="--taa-dump" && i+1<argc){taaDump=argv[++i];continue;}
             if(option=="--taa-cycle-test"){taaCycle=true;continue;}
+            if(option=="--reflection-variance-cycle-test"){reflectionVarianceCycle=true;continue;}
+            if(option=="--reflection-variance-mode" && i+1<argc){const std::string value=argv[++i];if(value!="legacy" && value!="noise-aware")throw std::runtime_error("Variance mode must be legacy|noise-aware");reflectionVarianceNoiseAware=value=="noise-aware";continue;}
+            if(option=="--reflection-variance" && i+1<argc){const std::string value=argv[++i];if(value!="on" && value!="off")throw std::runtime_error("Reflection variance must be on|off");reflectionVariance=value=="on";continue;}
+            if(option=="--reflection-variance-strength" && i+1<argc){reflectionVarianceStrength=std::stof(argv[++i]);continue;}
+            if(option=="--reflection-variance-floor" && i+1<argc){reflectionVarianceFloor=std::stof(argv[++i]);continue;}
+            if(option=="--reflection-boundary-filter" && i+1<argc){
+                const std::string value=argv[++i];
+                if(value!="on" && value!="off")throw std::runtime_error("Boundary filter must be on|off");
+                reflectionBoundaryFilter=value=="on";continue;
+            }
             if(option=="--taa-reset-frame" && i+1<argc){taaResetFrame=std::stoi(argv[++i]);continue;}
             if(option=="--walk-loop-start" && i+1<argc){walkLoopStart=std::stof(argv[++i]);walkLoopStartProvided=true;continue;}
             if(option=="--walk-loop-end" && i+1<argc){walkLoopEnd=std::stof(argv[++i]);walkLoopEndProvided=true;continue;}
@@ -264,6 +278,7 @@ int main(int argc, char **argv)
             if(option=="--workbench-lab-test"){workbench=true;workbenchLab=workbenchLabTest=true;continue;}
             if(option=="--workbench-as-test"){workbench=workbenchAsTest=true;continue;}
             if(option=="--workbench-light-test"){workbench=workbenchLightTest=true;continue;}
+            if(option=="--workbench-mirror-test"){workbench=workbenchMirrorTest=true;continue;}
             if(option=="--reflection-adaptive-score" && i+1<argc){
                 const std::string value=argv[++i];
                 if(value!="spatial" && value!="temporal")throw std::runtime_error("Adaptive score must be spatial|temporal");
@@ -502,7 +517,9 @@ int main(int argc, char **argv)
                 std::string value=argv[++i];
                 if(value=="result")reflectionDisplay=0;else if(value=="history")reflectionDisplay=1;
                 else if(value=="rejection")reflectionDisplay=2;else if(value=="split")reflectionDisplay=3;else if(value=="samples")reflectionDisplay=4;else if(value=="variance")reflectionDisplay=5;
-                else throw std::runtime_error("Reflection view must be result|history|rejection|split|samples|variance");
+                else if(value=="hits")reflectionDisplay=6;else if(value=="confidence")reflectionDisplay=7;else if(value=="disocclusion")reflectionDisplay=8;
+                else if(value=="reconstruction-variance")reflectionDisplay=9;else if(value=="variance-source")reflectionDisplay=10;
+                else throw std::runtime_error("Reflection view must be result|history|rejection|split|samples|variance|hits|confidence|disocclusion");
             }
             else if(option == "--reflection-temporal-mode" && i+1<argc){
                 std::string value=argv[++i];
@@ -661,7 +678,7 @@ int main(int argc, char **argv)
                     "[--lighting-view 0..3] [--environment-degrees angle]");
         }
         if(walkLoopStartProvided || walkLoopEndProvided || walkLoopPreview){
-            if(!workbench || !workbenchCharacter || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest || workbenchCharacterTest || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchLabTest || workbenchRoughTest || workbenchVisibilityTest)
+            if(!workbench || !workbenchCharacter || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest || workbenchCharacterTest || workbenchMirrorTest || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchLabTest || workbenchRoughTest || workbenchVisibilityTest)
                 throw std::runtime_error("Walk loop options require --workbench-character without automated tests");
             if(walkLoopStartProvided!=walkLoopEndProvided || !std::isfinite(walkLoopStart) || !std::isfinite(walkLoopEnd) || (walkLoopStartProvided && (walkLoopStart<0 || walkLoopEnd<=walkLoopStart)))throw std::runtime_error("Provide both finite walk loop endpoints");
         }
@@ -689,7 +706,7 @@ int main(int argc, char **argv)
         }
         if(stairFlatFoot && !workbenchStairsInspect)throw std::runtime_error("Flat-foot comparison requires stair inspection");
         if(!std::isfinite(stairInspectTime) || stairInspectTime<0 || stairInspectTime>StairCourse::Duration)throw std::runtime_error("Invalid stair inspection time");
-        if(motionReview && (workbenchStairsInspect || workbenchStairsTest || workbenchRouteTest || workbenchFootLockTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchLabTest || workbenchVisibilityTest || workbenchRoughTest || taa))throw std::runtime_error("Motion review cannot combine other workbench test/inspection modes");
+        if(motionReview && (workbenchStairsInspect || workbenchStairsTest || workbenchRouteTest || workbenchFootLockTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchMirrorTest || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchLabTest || workbenchVisibilityTest || workbenchRoughTest || taa))throw std::runtime_error("Motion review cannot combine other workbench test/inspection modes");
         if(reviewFootLock && motionReview!=1)throw std::runtime_error("Review foot locking requires walking review");
         if(reviewStartStop && (motionReview!=1 || !reviewFootLock))throw std::runtime_error("Start/stop review requires grounded walking review");
         if(reviewTurnStop && (motionReview!=1 || !reviewFootLock || reviewStartStop))throw std::runtime_error("Turn/stop review requires exclusive grounded walking review");
@@ -701,7 +718,7 @@ int main(int argc, char **argv)
         if(reviewPhaseStop && (motionReview!=1 || reviewSourceClip || reviewFootLock || reviewStartStop || reviewTurnStop))throw std::runtime_error("Phase stop review requires exclusive controlled walking review");
         if (workbench) {
             if(motionReview && !frameLimit)frameLimit=motionReview==1?360:330;
-            if(int(workbenchLightTest)+int(workbenchAsTest)+int(workbenchStairs)+int(workbenchSmoke)+int(workbenchVisibilityTest)+int(workbenchRoughTest)+int(workbenchLabTest)+int(workbenchCharacterTest)+int(workbenchLoopTest)+int(workbenchContactTest)+int(workbenchFootLockTest)+int(workbenchRouteTest)>1) throw std::runtime_error("Workbench test modes cannot be combined");
+            if(int(workbenchMirrorTest)+int(workbenchLightTest)+int(workbenchAsTest)+int(workbenchStairs)+int(workbenchSmoke)+int(workbenchVisibilityTest)+int(workbenchRoughTest)+int(workbenchLabTest)+int(workbenchCharacterTest)+int(workbenchLoopTest)+int(workbenchContactTest)+int(workbenchFootLockTest)+int(workbenchRouteTest)>1) throw std::runtime_error("Workbench test modes cannot be combined");
             if (!rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() ||
                 verifyRay || (verifyPrepass && !reviewSourceClip) || verifyCulling || !legIkSide.empty() ||
                 aoCycleTest || temporalCycle || aoResolutionCycle || rayCycle || reflectionTemporalCycle)
@@ -727,6 +744,7 @@ int main(int argc, char **argv)
             if(workbenchLabTest && !frameLimit) frameLimit=40;
             if(workbenchAsTest && !frameLimit) frameLimit=40;
             if(workbenchLightTest && !frameLimit) frameLimit=136;
+            if(workbenchMirrorTest && !frameLimit) frameLimit=52;
         }
         if (!aoTimingPath.empty())
         {
@@ -827,19 +845,21 @@ int main(int argc, char **argv)
         }
         if(reflectionMotionScene && (!animatedPath.empty() || (workbench && workbenchState->scene!=3) || (!reflectionReprojection && (!std::isfinite(reflectionObjectOffset) || reflectionHitReprojection)) || cameraSweep!=0 || !paused || !rayTimingPath.empty()))throw std::runtime_error("Rigid reflection experiment requires fixed camera/light, motion temporal mode, no character/workbench/ray timing");
         if(reflectionMotionScene && (temporalAo || prepassMode==8))throw std::runtime_error("Rigid reflection experiment does not supply primary vertex motion; temporal AO/motion view are unavailable");
-        if(reflectionHitCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("Hit cycle requires rigid motion scene and --frames >=12");
+        if(reflectionVarianceCycle && (!roughRayScene || frameLimit<12))throw std::runtime_error("Variance cycle requires rough reflections and --frames >=12");
+        if(reflectionHitCycle && ((!reflectionMotionScene && !(roughRayScene && !animatedPath.empty())) || frameLimit<12))throw std::runtime_error("Hit cycle requires rigid/skinned rough reflections and --frames >=12");
         if(reflectionSupportCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("Support cycle requires rigid scene and --frames >=12");
         if((reflectionHistorySupport>=0 || reflectionFixedPhase) && !reflectionMotionScene)throw std::runtime_error("Support/fixed phase options require rigid experiment");
         if(reflectionFixedPhase && (!frameLimit || !std::isfinite(reflectionObjectOffset)))throw std::runtime_error("Fixed phase requires bounded frames and held object offset");
         if(!reflectionDumpFrames.empty() && (reflectionDump.empty() || !frameLimit || *std::max_element(reflectionDumpFrames.begin(),reflectionDumpFrames.end())>frameLimit))throw std::runtime_error("Selected dumps require a prefix and frames within the bounded run");
         if(reflectionHistoryCycle && (!reflectionMotionScene || frameLimit<12))throw std::runtime_error("History cycle requires rigid motion scene and --frames >=12");
         if(reflectionObjectStep && (!reflectionMotionScene || frameLimit<8 || std::isfinite(reflectionObjectOffset)))throw std::runtime_error("Object step requires rigid motion scene, --frames >=8 and no fixed offset");
-        if((reflectionHitReprojection || reflectionHistoryBilinear || !reflectionMotionTiming.empty() || std::isfinite(reflectionObjectOffset)) && !reflectionMotionScene)throw std::runtime_error("Rigid reflection options require --reflection-motion-scene");
+        if((reflectionHitReprojection || reflectionHistoryBilinear) && !reflectionMotionScene && !(roughRayScene && !animatedPath.empty()))throw std::runtime_error("Hit history requires a rigid motion scene or animated rough reflections");
+        if((!reflectionMotionTiming.empty() || std::isfinite(reflectionObjectOffset)) && !reflectionMotionScene)throw std::runtime_error("Rigid reflection options require --reflection-motion-scene");
         if(!reflectionMotionTiming.empty() && (!frameLimit || verifyRay || resizeAfter || aoResolutionCycle || reflectionHitCycle || reflectionHistoryCycle || reflectionObjectStep || reflectionSupportCycle || reflectionFixedPhase))throw std::runtime_error("Rigid timing requires bounded frames without validation readback or rebuilding");
         if(reflectionTemporalCycle && (!roughRayScene || frameLimit<8))throw std::runtime_error("Reflection temporal cycle requires rough scene and --frames >=8");
         if(reflectionSamples<1 || reflectionSamples>256)throw std::runtime_error("Reflection samples must be 1..256");
         if(reflectionAdaptive && (!reflectionMotionScene || reflectionSamples>4 || reflectionFurnace || reflectionReference))throw std::runtime_error("Adaptive sampling requires rigid scene, budget 1..4 and no reference/furnace mode");
-        if(reflectionDisplay>=4 && !reflectionMotionScene)throw std::runtime_error("Sampling heatmap requires rigid reflection lab");
+        if((reflectionDisplay==4 || reflectionDisplay==5) && !reflectionMotionScene)throw std::runtime_error("Sampling heatmap requires rigid reflection lab");
         if(!reflectionDump.empty() && (!roughRayScene || !verifyRay))throw std::runtime_error("Reflection dumps require rough scene and --verify-ray-query");
         if(rayScene && (!scenePath.empty() || stressCount || aoMotionScene || motionInstanceTest || !aoTimingPath.empty() || !benchmarkPath.empty()))throw std::runtime_error("Ray Query scene cannot combine other scenes or timing harnesses");
         if((verifyRay || rayCycle || rayView) && !rayScene)throw std::runtime_error("Ray diagnostics require --ray-query-scene");
@@ -850,7 +870,7 @@ int main(int argc, char **argv)
             throw std::runtime_error("--animation-controls-test requires --animated-scene and --frames >=13");
         if (!animatedPath.empty() && !rayScene && !yawSpecified)
             yaw = legIkSide.empty()?90.f:legIkSide=="right"?45.f:135.f;
-        if(taa && (workbenchStairsTest || reflectionMotionScene || !rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchRoughTest || workbenchVisibilityTest || workbenchLabTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest))throw std::runtime_error("Basic TAA cannot combine rigid experiments, benchmark captures or workbench smoke modes");
+        if(taa && (workbenchStairsTest || reflectionMotionScene || !rayTimingPath.empty() || !aoTimingPath.empty() || !benchmarkPath.empty() || workbenchMirrorTest || workbenchLightTest || workbenchAsTest || workbenchSmoke || workbenchRoughTest || workbenchVisibilityTest || workbenchLabTest || workbenchCharacterTest || workbenchLoopTest || workbenchContactTest || workbenchFootLockTest || workbenchRouteTest))throw std::runtime_error("Basic TAA cannot combine rigid experiments, benchmark captures or workbench smoke modes");
         if(!taaDump.empty() && (!frameLimit || !taa))throw std::runtime_error("TAA dumps require bounded frames and --taa on");
         if(taaCycle && (!taa || frameLimit<12))throw std::runtime_error("TAA cycle requires --taa on and at least 12 frames");
         if(taaResetFrame>=0 && (!taa || !frameLimit || taaResetFrame>=frameLimit))throw std::runtime_error("TAA reset frame must be within a bounded TAA run");
@@ -864,6 +884,9 @@ int main(int argc, char **argv)
             if(rayScene)result->SetRayBlasRebuild(rebuildRayBlas);
             if(reflectionMotionScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);result->SetReflectionHistorySupport(reflectionHistorySupport);result->SetReflectionFixedPhase(reflectionFixedPhase);result->SetReflectionAdaptive(reflectionAdaptive);result->SetReflectionAdaptiveTemporal(reflectionAdaptiveTemporal);}
             if(rayScene){result->SetRayReflections(rayEnabled,rayView);result->SetMirrorStyles(mirrorStyles);result->SetReflectionDenoise(reflectionDenoise);result->SetReflectionHitGuidance(reflectionHitGuidance);result->ConfigureReflectionSampling(reflectionSamples,reflectionDump,reflectionFurnace);result->SetReflectionDisplay(reflectionDisplay);result->SetReflectionReprojection(reflectionReprojection);result->SetReflectionTemporal(reflectionTemporal);}
+            if(!reflectionMotionScene && roughRayScene){result->SetReflectionHitReprojection(reflectionHitReprojection);result->SetReflectionHistoryBilinear(reflectionHistoryBilinear);}
+            result->SetReflectionBoundaryFilter(reflectionBoundaryFilter);
+            result->ConfigureReflectionVariance(reflectionVariance,reflectionVarianceStrength,reflectionVarianceFloor,reflectionVarianceNoiseAware);
             if (!animatedPath.empty())
             {
                 if(legIkSide.empty())result->SetAnimationClip(animationName);
@@ -1152,6 +1175,7 @@ int main(int argc, char **argv)
                     if(frames==128)RequestShowcaseReset(*workbenchState);
                     if(frames==132)RequestShowcase(*workbenchState,4);
                 }
+                if(workbenchMirrorTest){if(frames==42)RequestShowcaseReset(*workbenchState);if(frames==46)RequestShowcase(*workbenchState,4);}
                 if(workbenchSmoke) QueueShowcaseSmokeRequest(*workbenchState,frames);
                 if(workbenchRoughTest && frames==28) RequestShowcaseReset(*workbenchState);
                 if(workbenchVisibilityTest && frames==18) RequestShowcaseReset(*workbenchState);
@@ -1168,6 +1192,7 @@ int main(int argc, char **argv)
                 if(workbenchLabTest) ExerciseReflectionLabSmokeFrame(*context,*workbenchState,frames,capturePath);
                 if(workbenchAsTest) ExerciseRayAsSmokeFrame(*context,*workbenchState,frames,capturePath);
                 if(workbenchLightTest) ExerciseLightSmokeFrame(*context,*workbenchState,frames,capturePath);
+                if(workbenchMirrorTest) ExerciseMirrorToolSmokeFrame(*context,*workbenchState,frames,capturePath);
                 AdvanceReflectionLab(*context,*workbenchState,frameLimit?(frames?1./60.:0.):deltaTime);
             }
 
@@ -1313,12 +1338,13 @@ int main(int argc, char **argv)
                     if(frames==0 || frames==4 || frames==8)context->SetReflectionHistoryBilinear(expected);
                     if(context->GetRoughReflectionReport().historyBilinear!=expected)throw std::runtime_error("History sampling mode lost through rebuilding");
                 }
-                if(reflectionHitCycle){
-                    const bool expected=frames<4 || frames>=8;
-                    if(frames==0 || frames==4 || frames==8)context->SetReflectionHitReprojection(expected);
-                    if(context->GetRoughReflectionReport().hitReprojection!=expected)
-                        throw std::runtime_error("Rigid hit reprojection mode was not preserved through rebuilding");
-                }
+            }
+            if(reflectionVarianceCycle && (frames==0 || frames==4 || frames==8))context->ConfigureReflectionVariance(frames!=4);
+            if(reflectionHitCycle){
+                const bool expected=frames<4 || frames>=8;
+                if(frames==0 || frames==4 || frames==8)context->SetReflectionHitReprojection(expected);
+                if(context->GetRoughReflectionReport().hitReprojection!=expected)
+                    throw std::runtime_error("Hit reprojection mode was not preserved through rebuilding");
             }
             if(!reflectionDumpFrames.empty()){
                 const bool selected=std::find(reflectionDumpFrames.begin(),reflectionDumpFrames.end(),frames+1)!=reflectionDumpFrames.end();

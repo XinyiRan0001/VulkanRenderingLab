@@ -6,3 +6,9 @@
 **/.vs/
 # Local course walkthroughs
 /docs/*walkthrough*.md
+**/*.zh*.md
+**/*课程*.md
+
+# Local Python caches
+**/__pycache__/
+*.pyc

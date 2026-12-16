@@ -8,6 +8,7 @@ layout(binding=4) uniform sampler2D depthTexture;
 layout(binding=5) uniform FilterCamera{
     mat4 inverseProjection;mat4 inverseView;ivec4 size;ivec4 sequence;
     mat4 previousViewProjection;ivec4 temporal;vec4 displayRegion;
+    vec4 hitMotion;vec4 previousCamera;ivec4 sampling;vec4 reconstruction;
 } filterCamera;
 layout(binding=7) uniform sampler2D hitTexture;
 layout(binding=8) uniform sampler2D accumulatedTexture;
@@ -16,6 +17,7 @@ layout(binding=10) uniform sampler2D statusTexture;
 layout(binding=11,rgba32f) uniform writeonly image2D presentationImage;
 layout(binding=13,rgba32f) uniform readonly image2D samplingImage;
 layout(binding=19,rgba32f) uniform readonly image2D momentsImage;
+layout(binding=12,rgba32f) uniform readonly image2D hitPositionImage;
 layout(push_constant) uniform Filter{int stepSize;} spatial;
 vec4 readSource(ivec2 pixel){
     if(spatial.stepSize==-1)return imageLoad(rawImage,pixel);
@@ -24,11 +26,51 @@ vec4 readSource(ivec2 pixel){
     if(spatial.stepSize==2)return imageLoad(filteredImage,pixel);
     return imageLoad(pingImage,pixel);
 }
+bool nearDynamicHit(ivec2 pixel,ivec2 size){
+    // Locality heuristic, not a previous-frame visibility/disocclusion oracle.
+    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+        ivec2 q=clamp(pixel+ivec2(x,y)*4,ivec2(0),size-1);
+        if(imageLoad(hitPositionImage,q).w>=2.)return true;
+    }
+    return false;
+}
+float luminance(vec3 value){return dot(max(value,vec3(0)),vec3(.2126,.7152,.0722));}
+float reconstructionVariance(ivec2 pixel,ivec2 size){
+    vec4 m=imageLoad(momentsImage,pixel);
+    precise float rawVariance=m.y-m.x*m.x;
+    float temporalVariance=max(0.,rawVariance)/min(max(m.z,1.),8.);
+    if(m.z>=4. && spatial.stepSize>0 && filterCamera.reconstruction.w<.5)return max(temporalVariance,filterCamera.reconstruction.z);
+    vec4 center=imageLoad(rawImage,pixel),surface=imageLoad(hitPositionImage,pixel);
+    vec4 centerHit=texelFetch(hitTexture,pixel,0);
+    precise float sum=0.,second=0.;float count=0.,localVariance=0.,localCount=0.;
+    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+        ivec2 q=clamp(pixel+ivec2(x,y),ivec2(0),size-1);
+        vec4 c=imageLoad(rawImage,q),s=imageLoad(hitPositionImage,q),h=texelFetch(hitTexture,q,0);
+        if(abs(abs(c.a)-abs(center.a))>.001 || s.w!=surface.w)continue;
+        if(centerHit.w>0 && dot(h.xyz,centerHit.xyz)<.8)continue;
+        if(filterCamera.reconstruction.w>.5 && m.z>=4. && spatial.stepSize>0){
+            vec4 otherMoments=imageLoad(momentsImage,q);
+            if(otherMoments.z>=4.){
+                precise float v=otherMoments.y-otherMoments.x*otherMoments.x;
+                localVariance+=max(0.,v)/min(otherMoments.z,8.);localCount+=1.;
+            }
+        }
+        float l=luminance(c.rgb);sum+=l;second+=l*l;count+=1.;
+    }
+    precise float mean=sum/max(count,1.);
+    precise float bootstrap=second/max(count,1.)-mean*mean;
+    if(m.z>=4. && spatial.stepSize>0)
+        return max(max(temporalVariance,localVariance/max(localCount,1.)),filterCamera.reconstruction.z);
+    return max(mix(max(0.,bootstrap),temporalVariance,spatial.stepSize>0?clamp((m.z-1.)/3.,0.,1.):0.),filterCamera.reconstruction.z);
+}
 void main(){
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy),size=imageSize(rawImage);
     if(any(greaterThanEqual(pixel,size)))return;
-    if(spatial.stepSize<0 && filterCamera.temporal.y!=3)return;
+    bool guarded=filterCamera.sampling.z!=0 && filterCamera.temporal.x!=0 && filterCamera.sequence.y!=0 && filterCamera.sequence.z>0;
+    if(spatial.stepSize<0 && filterCamera.temporal.y!=3 && !guarded)return;
     vec4 center=readSource(pixel),result=center;
+    bool varianceEnabled=filterCamera.reconstruction.x>.5;
+    float centerVariance=varianceEnabled && abs(center.a)>.1?reconstructionVariance(pixel,size):0.;
     if(abs(center.a)>.1){
         vec4 guide=texelFetch(normalTexture,pixel,0);
         vec4 centerHit=texelFetch(hitTexture,pixel,0);
@@ -61,12 +103,48 @@ void main(){
             // The guide follows the ideal ray, not the whole rough lobe. Fade its
             // influence with roughness so it cannot restore a sharp mirror silhouette.
             hitWeight=mix(1.0,hitWeight,.75*(1.0-abs(center.a)));
+            if(guarded && spatial.stepSize>0 && filterCamera.size.z!=0){
+                vec4 a=imageLoad(hitPositionImage,pixel),b=imageLoad(hitPositionImage,other);
+                float boundaryWeight=a.w==b.w?1.:.1;
+                bool dynamicBoundary=a.w>=2. || b.w>=2.;
+                if(dynamicBoundary && a.w>0 && b.w>0){
+                    float scale=max(.05,(.03+.15*abs(center.a))*max(centerHit.w,1.));
+                    boundaryWeight*=exp(-length(a.xyz-b.xyz)/scale);
+                }
+                // A rough lobe can cross an ideal-hit boundary: retain soft support.
+                if(dynamicBoundary)hitWeight*=mix(.2,1.,boundaryWeight);
+                vec4 aStatus=texelFetch(statusTexture,pixel,0),bStatus=texelFetch(statusTexture,other,0);
+                bool aBreak=aStatus.x==5 || aStatus.x==7,bBreak=bStatus.x==5 || bStatus.x==7;
+                if(dynamicBoundary && aBreak!=bBreak)hitWeight*=.2;
+            }
             float weight=kernel[x+2]*kernel[y+2]*normalWeight*depthWeight*hitWeight;
+            if(varianceEnabled){
+                vec4 m=imageLoad(momentsImage,other);
+                float otherVariance=m.z>=4. && spatial.stepSize>0?max(0.,m.y-m.x*m.x)/min(m.z,8.):centerVariance;
+                float sigma=filterCamera.reconstruction.y*sqrt(max(centerVariance+otherVariance,filterCamera.reconstruction.z));
+                float difference=abs(luminance(center.rgb)-luminance(sampleValue.rgb));
+                if(filterCamera.reconstruction.w>.5){
+                    // Color-history age limits trust even when raw moments are older.
+                    float aAge=min(imageLoad(momentsImage,pixel).z,texelFetch(statusTexture,pixel,0).y);
+                    float bAge=min(m.z,texelFetch(statusTexture,other,0).y);
+                    float confidence=spatial.stepSize>0?clamp((min(aAge,bAge)-1.)/7.,0.,1.):0.;
+                    otherVariance=max(otherVariance,centerVariance);
+                    float deviation=sqrt(max(centerVariance+otherVariance,filterCamera.reconstruction.z));
+                    float signal=max(0.,difference-2.*deviation);
+                    float edge=exp(-signal/max(filterCamera.reconstruction.y*deviation,.0001));
+                    weight*=mix(1.,edge,confidence);
+                }else weight*=exp(-difference/max(sigma,.0001));
+            }
             sum+=sampleValue.rgb*weight;total+=weight;
         }
         if(total>0)result.rgb=sum/total;
     }
     // Sharp receivers and invalid pixels are copied exactly at every scale.
+    // Newly inconsistent receivers/hits use a separately filtered current-frame
+    // estimate. Old colors cannot reach these pixels through spatial neighbors.
+    vec4 centerStatus=texelFetch(statusTexture,pixel,0);
+    if(spatial.stepSize==4 && guarded && (centerStatus.x==5 || centerStatus.x==7) && nearDynamicHit(pixel,size))
+        result=imageLoad(spatialOnlyImage,pixel);
     if(abs(spatial.stepSize)==2)imageStore(pingImage,pixel,result);
     else if(spatial.stepSize<0)imageStore(spatialOnlyImage,pixel,result);
     else imageStore(filteredImage,pixel,result);
@@ -80,6 +158,21 @@ void main(){
             const vec3 colors[9]=vec3[](vec3(0),vec3(.08),vec3(.25),vec3(.15,.35,1),
                 vec3(1,.7,.05),vec3(1,.05,.08),vec3(.85,.05,1),vec3(1,.3,.02),vec3(.05,.8,.25));
             presented.rgb=colors[clamp(int(status.x),0,8)];
+        }else if(mode==9){
+            vec4 m=imageLoad(momentsImage,pixel);
+            float v=varianceEnabled && abs(center.a)>.1?clamp(sqrt(centerVariance)/(m.x+.02),0.,1.):0.;
+            presented.rgb=m.z>0?mix(vec3(.02,.12,.8),vec3(1,.85,.05),v):vec3(.08);
+        }else if(mode==10){
+            float age=imageLoad(momentsImage,pixel).z;
+            presented.rgb=age<=0?vec3(.08):age<4.?vec3(.1,.3,1):vec3(.05,.85,.3);
+        }else if(mode==6){
+            float identity=imageLoad(hitPositionImage,pixel).w;
+            presented.rgb=center.a==0 || identity==0?vec3(0):identity>=2?vec3(1,.45,.06):identity>0?vec3(.55):vec3(.05,.25,.85);
+        }else if(mode==7){
+            float confidence=status.x==8?1.-1./max(status.y,1.):0.;
+            presented.rgb=mix(vec3(.08),vec3(.05,.85,.3),confidence);
+        }else if(mode==8){
+            presented.rgb=(status.x==5 || status.x==7)?vec3(1,.25,.03):vec3(.05);
         }else if(mode==5){
             vec4 moments=imageLoad(momentsImage,pixel);
             precise float variance=moments.y-moments.x*moments.x;

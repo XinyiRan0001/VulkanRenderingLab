@@ -152,7 +152,7 @@ See the [workbench guide](workbench.md) for operation, screenshots, module bound
 
 ## Validation and reproduction
 
-The current suite has **19 CTest targets** covering assets, animation/IK/control, rendering/visibility math, reflection history, preset state and visibility counter partitions. GPU checks cover CPU/GPU deformation and ray hits, alpha acceptance, exact visible IDs, guide maps, AO references, history transitions, matched images and resource rebuilding under Vulkan synchronization validation.
+The current suite has **35 CTest targets** covering assets, animation/IK/control, rendering/visibility math, reflection history, preset state and visibility counter partitions. GPU checks cover CPU/GPU deformation and ray hits, alpha acceptance, exact visible IDs, guide maps, AO references, history transitions, matched images and resource rebuilding under Vulkan synchronization validation.
 
 ```powershell
 cmake --build build --config Release -j 6
